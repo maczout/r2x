@@ -1,8 +1,8 @@
-"""Response-2000's dialogs that r2x define drives: the catalogue in dialogs.json.
+"""Response-2000's dialogs that the define worker drives: the catalogue in dialogs.json.
 
 Each noun of `define` (quick, general, materials, ...) is one of Response's dialogs; its fields
-are listed in the dialog's own order, with their control IDs, so the questions, the help, the
-worker and the tests all read the same list. Standard library only.
+are listed in the dialog's own order, with their control IDs, so the questions, the worker and
+the tests all read the same list. Standard library only.
 """
 
 from __future__ import annotations
@@ -138,21 +138,3 @@ def parse_step(words: list[str]) -> Step:
         raise CatalogueError(f"define {noun} {action} takes one name (got {' '.join(rest[1:])!r};"
                              " quote a name with spaces)")
     return Step(dialog, action, rest[1] if len(rest) == 2 else None)
-
-
-def help_text(dialog: Dialog) -> str:
-    """What define NOUN asks, in order, for the help. Questions whose words depend on the
-    section (a shape's dimensions, a ring or a layer) are asked in the words shown at the
-    time; the help gives their general names."""
-    lines = [f"define {dialog.noun}"
-             + (f" add|modify|delete [NAME]" if dialog.kind == "list" else "")
-             + f"  —  {dialog.summary}"]
-    if dialog.kind == "list":
-        lines.append(f"  Asks for the {dialog.item}'s name if not given, then its fields;")
-        lines.append(f"  delete asks nothing more.")
-    for k, page in enumerate(dialog.pages, 1):
-        if dialog.kind == "wizard":
-            lines.append(f"  Page {k} of {len(dialog.pages)}:")
-        for f in page.fields:
-            lines.append(f"    {f.question}")
-    return "\n".join(lines)

@@ -5,8 +5,7 @@ Run Response-2000 from the command line.
 r2x drives your own copy of Response-2000, Bentz and Collins' sectional analysis program for
 reinforced and prestressed concrete, under Wine in a Linux container. It solves sections and
 returns Response's own exported data, byte for byte, without re-computing, filtering or
-interpreting anything; and it defines sections question by question through Response's own
-dialogs.
+interpreting anything.
 
 > r2x is unofficial and does not check designs. See *Disclaimer*, below.
 
@@ -37,14 +36,6 @@ PS> r2x solve .\Newbeam.r2t --report
 - `NAME.r2x.html`, **the report** (`--report`): Response's screens, for checking by eye that it
   was given what you meant.
 
-`r2x define` sets a section's parts question by question, through Response's own dialogs:
-
-```
-PS> r2x define quick beam.r2t
-PS> r2x define long add web beam.r2t
-PS> r2x solve beam.r2t --increment 0,1,1
-```
-
 ## Documents
 
 - [`docs/guide.md`](docs/guide.md): the user guide. Installing and linking Response, solving,
@@ -55,7 +46,8 @@ PS> r2x solve beam.r2t --increment 0,1,1
 - [`docs/risk-register.md`](docs/risk-register.md): what could still make a result differ from
   Response on Windows.
 - [`docs/history.md`](docs/history.md): the decisions behind r2x and what was found in
-  Response along the way. [`docs/dialogs.md`](docs/dialogs.md): every field `define` asks.
+  Response along the way. [`docs/dialogs.md`](docs/dialogs.md): every field the worker's
+  define step asks.
 
 ## Response-2000
 

@@ -13,7 +13,7 @@ One self-contained file with a left-column index and two parts:
 No data: the raw record (.r2x.txt) is the result. The screenshots are drawn under Wine and live
 only here.
 
-`r2x define` writes the same report with the inputs only (build_define): Response's input
+The define worker writes the same report with the inputs only (build_define): Response's input
 screen after the step, which is the section as the file now holds it. A define after a solve so
 takes the outputs out.
 

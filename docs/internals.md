@@ -11,9 +11,9 @@ r2x (Windows)  ──wsl docker run──▶  container: Xvfb + Wine + helper.ex
                                      └── /opt/response: the user's Response-2000, read-only
 ```
 
-- **The command line** (`src/r2x/cli.py`, `define.py`, `config.py`): standard
+- **The command line** (`src/r2x/cli.py`, `config.py`): standard
   library only. It links the user's Response folder (`r2x setup`), builds one `docker run` per
-  input or define step, shows progress and asks the questions. On Windows it runs docker in WSL
+  input and shows progress. On Windows it runs docker in WSL
   (`wsl --exec docker`) and maps paths to `/mnt/c/...`.
 - **The image** (`Dockerfile`): Ubuntu 24.04, Wine pinned to `9.0~repack-4build3`, Xvfb, the
   helper, r2x, and a 32-bit Wine prefix made at build time. No Response: each run mounts the
@@ -91,7 +91,14 @@ r2x (Windows)  ──wsl docker run──▶  container: Xvfb + Wine + helper.ex
 
 ## How a define step works
 
-One container run per step (`docker run -i`), so a section is always the file Response wrote:
+The worker's define step is kept for tests and tools (r2's `tools/make_define_cases.py` makes
+Response's own reference files with it); the command line has no `define` since 0.9.1. One
+worker run per step, so a section is always the file Response wrote:
+
+```bash
+python -m r2x.worker define NOUN [ACTION [NAME]] --out FILE [--input FILE] [--date YYYY/MM/DD]
+    [--units U] [--factors F] [--report HTML] [--response-dir DIR] [--prefix DIR]
+```
 
 1. Response opens the section's file (for `define quick` with no file, it starts empty).
 2. The dialog is opened with its menu command and its fields are gone through in order
@@ -102,25 +109,26 @@ One container run per step (`docker run -i`), so a section is always the file Re
 3. After every action the worker passes on any dialog Response has opened: Yes/No questions,
    messages, the Reinforcement Types list (its rows are `rebar.dat`'s lines), View Data. A
    dialog it does not recognise stops the step with its text.
-4. OK (or Finish), or Cancel if nothing changed; a new section gets today's date from the
-   Windows side, since the container's clock is UTC.
+4. OK (or Finish), or Cancel if nothing changed; a new section gets the date given with
+   `--date`.
 5. File > Save As through Wine's common dialog (24334) to the job's folder; the bytes are then
    written over the section's file, under a temporary name first.
-6. The dialog is read back for the `set:` line, and the report is rewritten with Response's
-   input screen.
+6. The dialog is read back (`set`), and with `--report` a page with Response's input screen
+   is written.
 
-The worker and the command line talk one JSON object per line (`src/r2x/ask.py`): `ask` (a
-question, with its frame's text), `say`, `set`, `done`. End of input means the person gave up:
-the worker stops without saving.
+The worker and whatever answers it talk one JSON object per line (`src/r2x/ask.py`): `ask` (a
+question, with its field key and its frame's text) and `say`, `set`, `done` on the worker's
+stdout; `{"answer": TEXT}`, `{"answer": null}` (keep the value shown) or `{"back": true}` on
+its stdin. End of input means the answers ran out: the worker stops without saving.
+`tests/define_driver.py` is such a program, answering by field key.
 
 **Frames.** A frame's text can carry the meaning of the fields in it (Top/Bottom for a
 rectangle, Outer/Inner Ring for a circle, around the same controls), so it is read from the
 dialog as the question is asked, never fixed in the catalogue: the innermost visible group box
-whose rectangle encloses the field's control. The command line prints it once as a heading.
+whose rectangle encloses the field's control.
 
 **Units first.** Quick Define's defaults follow the units in effect, so `define quick` on an
-existing file opens it first, and `define units` before any section is remembered for the
-`define quick` that follows.
+existing file opens it first, and `--units` sets them before a new section's Quick Define.
 
 **Helper commands for define:** `ctls`, `enabled`, `lbitems`/`lbget`/`lbselect` (list boxes),
 `psget`/`psselect` (property sheets), `lvitems`/`lvget`/`lvselect` (list views, the shape
@@ -156,12 +164,10 @@ the user's machine; the worker's runs in the image, so changing it means rebuild
 |---|---|---|
 | The disclaimer (short form) | `src/r2x/notice.py` | both: help, `health` (client); record header, report footer (image) |
 | `r2x --help`, `r2x solve --help` (`SOLVE_HELP`), subcommand help | `src/r2x/cli.py`, `build_parser` | client |
-| `setup`, `health`, overwrite prompt, solve failures | `src/r2x/cli.py` (`cmd_setup`, `describe_link`, `cmd_health`, `replace_ok`, `run_container`) | client |
+| `setup`, `health`, solve failures | `src/r2x/cli.py` (`cmd_setup`, `describe_link`, `cmd_health`, `run_container`) | client |
 | Linked folder lines, unverified build | `src/r2x/response.py` (`describe`, `unverified_message`); `NOT_LINKED` in `cli.py` | client and image |
 | Solve progress (`[Newbeam] solved: ...`) | `src/r2x/display.py` | client |
-| Questions' layout (headings, choices, `> `), the `set:` line | `src/r2x/define.py` (`Prompter`, `set_line`) | client |
 | Question labels and units | read from Response's dialogs as asked; the fields are `src/r2x/dialogs.json` | image |
-| Answer errors | `src/r2x/ask.py` | client |
 | Response's own questions and messages | passed on word for word by `src/r2x/worker/define.py` | image |
 | The report page | `src/r2x/report.py` | image |
 

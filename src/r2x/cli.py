@@ -19,7 +19,6 @@ Environment:
 from __future__ import annotations
 
 import argparse
-import functools
 import glob
 import os
 import shlex
@@ -31,11 +30,7 @@ import textwrap
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PureWindowsPath
 
-from r2x import __version__, catalogue, config, progress
-from r2x.ask import Question
-from r2x.catalogue import CatalogueError, parse_step
-from r2x.define import (SECTION_SUFFIXES, Prompter, report_for, run_step, set_line, today,
-                        worker_command)
+from r2x import __version__, config, progress
 from r2x.display import Display, Job
 from r2x.notice import DISCLAIMER
 from r2x.progress import FAILED, OUT_OF_SCOPE, SOLVED, USAGE
@@ -242,9 +237,10 @@ def cmd_solve(a) -> int:
     if clash:
         raise UsageError(f"several inputs would write {clash[0]}")
     existing = [p for p in records + reports if p is not None and p.exists()]
-    if existing and not a.overwrite and not replace_ok(existing):
-        print("r2x: nothing solved", file=sys.stderr)
-        return SOLVED
+    if existing and not a.overwrite:
+        more = f" and {len(existing) - 1} more" if len(existing) > 1 else ""
+        raise UsageError(f"{existing[0]}{more} exist{'' if more else 's'}; use --overwrite to "
+                         "replace")
     if a.out:
         a.out.mkdir(parents=True, exist_ok=True)
     for p in existing:
@@ -265,19 +261,6 @@ def cmd_solve(a) -> int:
             statuses = list(pool.map(solve, range(len(inputs))))
         display.summary()
     return overall_status(statuses)
-
-
-def replace_ok(existing: list[Path]) -> bool:
-    """Whether to replace results that exist: asked at a terminal, as Windows asks before Save
-    As replaces a file. With no one to ask (piped, a script), r2x stops: --overwrite says yes."""
-    if len(existing) == 1:
-        what = f"{existing[0]} exists: replace it"
-    else:
-        what = f"{existing[0]} and {len(existing) - 1} more exist: replace them"
-    if not (sys.stdin.isatty() and sys.stderr.isatty()):
-        raise UsageError(f"{what.split(':')[0]}; use --overwrite to replace")
-    ok, answer = Prompter(sys.stdin, sys.stderr).answer(Question("replace", what, "yesno", "n"))
-    return ok and answer == "y"
 
 
 def solve_to_stdout(inp: Path | None, a, live: bool, link: list[str]) -> int:
@@ -380,59 +363,6 @@ def cmd_setup(a) -> int:
     if subprocess.run(docker_command() + ["pull", a.image]).returncode != 0:
         print(f"r2x: could not pull {a.image}", file=sys.stderr)
         return FAILED
-    return SOLVED
-
-
-# -- define -------------------------------------------------------------------------------------
-def step_command(image: str):
-    """The docker command for one define step (r2x.define.worker_command)."""
-    return functools.partial(worker_command, docker_command(), image, docker_path,
-                             link=linked_mounts())
-
-
-def section_args(words: list[str], what: str):
-    """[NOUN ...] FILE -> (step words, the section's file)."""
-    if not words:
-        raise UsageError(f"r2x {what} needs the section's file, last")
-    file = Path(words[-1])
-    if file.suffix.lower() not in SECTION_SUFFIXES:
-        raise UsageError(f"{words[-1]}: the section's file comes last (.r2t or .rsp)")
-    return words[:-1], file
-
-
-def cmd_define(a) -> int:
-    words, file = section_args(a.words, "define NOUN [ACTION [NAME]]")
-    try:
-        step = parse_step(words)
-    except CatalogueError as e:
-        raise UsageError(str(e))
-    if not file.parent.is_dir():
-        raise UsageError(f"no folder {file.parent} for {file.name}")
-    prompter = Prompter()
-    command = step_command(a.image)
-    report = report_for(file)
-    if step.noun == "quick":
-        if file.exists():
-            ok, answer = prompter.answer(Question("replace", f"{file.name} exists: replace its "
-                                                  "section", "yesno", "n"))
-            if not ok or answer != "y":
-                print("r2x: nothing done", file=sys.stderr)
-                return SOLVED
-        cmd = command(["quick"], input_file=file if file.exists() else None, out=file,
-                      report=report, date=today())
-    else:
-        if not file.is_file():
-            raise UsageError(f"no file {file} (define quick makes one)")
-        cmd = command(step.words(), input_file=file, out=file, report=report)
-    result = run_step(cmd, prompter)
-    if result.status != SOLVED:
-        print(f"r2x: define {' '.join(step.words())} failed: {result.reason}", file=sys.stderr)
-        return result.status
-    if result.saved:
-        prompter.print(set_line(result.readback))
-        prompter.print(f"r2x: saved {file}, report {report.name} ({result.seconds:.1f} s)")
-    else:
-        prompter.print(f"r2x: nothing changed; {file} is as it was")
     return SOLVED
 
 
@@ -578,8 +508,8 @@ def add_solve_options(s: argparse.ArgumentParser):
                    help="Write the raw record to stdout and no files. One\n"
                         "input only; not with --report.")
     g.add_argument("--overwrite", action="store_true",
-                   help="Replace existing results without asking. Default:\n"
-                        "ask at a terminal, else stop.")
+                   help="Replace existing results. Default: stop if any\n"
+                        "exist.")
 
     g = s.add_argument_group("Running")
     g.add_argument("-p", "--parallel", type=positive_int, default=1, metavar="N",
@@ -593,7 +523,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--version", action="version", version=f"r2x {__version__}")
     p.add_argument("--image", default=os.environ.get("R2X_IMAGE", DEFAULT_IMAGE),
                    help=f"container image (default: $R2X_IMAGE or {DEFAULT_IMAGE})")
-    sub = p.add_subparsers(dest="command", metavar="{solve,define,setup,health}", required=True)
+    sub = p.add_subparsers(dest="command", metavar="{solve,setup,health}", required=True)
 
     s = sub.add_parser("solve", help="solve inputs and capture their exported data",
                        usage="r2x solve [INPUT ...] [options]", description=SOLVE_DESCRIPTION,
@@ -608,12 +538,6 @@ def build_parser() -> argparse.ArgumentParser:
 
     add_solve_options(s)
     s.set_defaults(func=cmd_solve)
-
-    d = sub.add_parser("define", help="set part of a section, question by question",
-                       usage="r2x define NOUN [ACTION [NAME]] FILE",
-                       description=define_description(), formatter_class=HelpFormatter)
-    d.add_argument("words", nargs="+", metavar="WORD", help=argparse.SUPPRESS)
-    d.set_defaults(func=cmd_define)
 
     setup = sub.add_parser("setup", help="link your Response-2000 and get the image (once)",
                            usage="r2x setup [--response FOLDER] [--allow-unverified]",
@@ -633,22 +557,6 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def define_help() -> str:
-    lines = ["define NOUN: set part of the section, question by question. Enter keeps the",
-             "value shown."]
-    for d in catalogue.DIALOGS:
-        lines.append(f"  {d.noun + (' add|modify|delete [NAME]' if d.kind == 'list' else ''):<34}"
-                     f"{d.summary}")
-    return "\n".join(lines)
-
-
-def define_description() -> str:
-    return ("Set part of the section in FILE, question by question. The file is saved, and\n"
-            "its report beside it (NAME.r2x.html) is rewritten and reloads itself in the\n"
-            "browser.\n\n"
-            + define_help())
-
-
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     a = build_parser().parse_args(join_pair_values(argv))
@@ -659,7 +567,7 @@ def main(argv: list[str] | None = None) -> int:
         return USAGE
     except KeyboardInterrupt:
         # Ctrl+C: no traceback. A record is written under a temporary name until it is
-        # complete, and a define step saves only at its end, so nothing is left half done.
+        # complete, so nothing is left half done.
         print("\nr2x: stopped (Ctrl+C)", file=sys.stderr)
         return FAILED
 

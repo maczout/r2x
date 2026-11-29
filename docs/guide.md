@@ -152,8 +152,8 @@ Output:
   --out DIR             Folder for results. Default: next to each input.
   --stdout              Write the raw record to stdout and no files. One
                         input only; not with --report.
-  --overwrite           Replace existing results without asking. Default:
-                        ask at a terminal, else stop.
+  --overwrite           Replace existing results. Default: stop if any
+                        exist.
 
 Running:
   -p, --parallel N      Solve up to N inputs at once. Default: 1.
@@ -192,72 +192,21 @@ Wine; the engineer who uses them is responsible for that use.
 - **More Detail** puts a new stage between every two up to the peak. `--more-detail max` presses
   it until Response refines no further, which it stops doing at 327 stages; a note says if fewer
   presses took effect than you asked for. Stage numbers are the refined solve's.
-- **Existing results** are replaced after a yes at the prompt (Enter keeps them), or without
-  asking with `--overwrite`. In a script, with no one to ask, r2x stops instead.
+- **Existing results** are replaced only with `--overwrite`; without it r2x stops before it
+  solves anything (a usage error).
 - **Exit status** with several inputs is the most serious outcome: failed, then usage error.
   Status 3 is reserved; nothing returns it.
 
 ## Defining a section
 
-`r2x define NOUN [ACTION [NAME]] FILE` sets one part of the section in FILE, question by
-question, and Response saves the file.
+r2x has no command that defines a section: make the input file in Response-2000, or with r2
+(`r2 define`). Until 0.9.1, `r2x define` and the r2x session asked Response's own dialogs'
+questions at the command line.
 
-```
-PS> r2x define quick pier-cap.r2t
-  General Information
-    Title [New Cross Section]: Pier cap
-    Analysis By []: JM
-  Material Properties
-    Concrete Cylinder Strength (MPa) [35.0]: 40
-    ...
-  Shape [Rectangle]
-    1) Rectangle  2) Circular  3) T-Beam  4) I-Beam
-  > t
-  btop (mm) [250]: 900
-  ...
-  set: General Information: Title Pier cap; Analysis By JM
-       Material Properties: Concrete Cylinder Strength 40 MPa
-       Shape T-Beam; btop 900 mm; h 1200 mm
-r2x: saved pier-cap.r2t, report pier-cap.r2x.html (6.3 s)
-PS> r2x define long add web pier-cap.r2t
-PS> r2x solve pier-cap.r2t --increment 0,1,1
-```
-
-What a `define` sets:
-
-| Noun | Sets |
-|---|---|
-| `quick` | a new section from its basic properties (Response's Quick Define) |
-| `general` | title, comments, analysis by, date, crack spacing, moment axis |
-| `materials` | f'c, fy, fpu |
-| `section` | the concrete shape and its dimensions |
-| `long`, `trans`, `tendons` | longitudinal layers, stirrups, tendon layers: each `add`, `modify` or `delete`, then the name |
-| `loads` | constant loads and increments |
-| `units`, `factors` | units; material factors |
-
-- **The questions are Response's own fields**, in its order and words, each showing the value
-  the section has now in brackets. **Enter keeps it**, and a field is touched only when your
-  answer differs. Fields that belong together are asked under their heading (Top
-  Non-Prestressed Reinforcement, or Outer Non-Prestressed Reinforcement Ring for a circle);
-  choices are listed under their question, and you can type the number or the start of the
-  name.
-- **Response checks the values.** Its questions and messages come through word for word (an fy
-  that would overwrite detailed material properties, a layer name that exists), and a bar it
-  does not know brings up its list of bars to choose from. r2x checks only that a number is a
-  number.
-- **The file is the section; arguments are the analysis.** Each step opens the file in
-  Response, sets one part of the section, and Response saves the file. `r2x solve` never
-  changes the file. Loads, units and factors can go either way.
-- **The report is the preview.** Every step rewrites `NAME.r2x.html` beside the file with
-  Response's input screen, and the page reloads itself in the browser.
-- **Repeated steps overwrite** the file and its report, as saving does in Response. To keep a
-  version, copy the file. `define quick` asks before it replaces a file.
-- **Stopping mid-step:** Ctrl+C stops the step and nothing is saved. A wrong answer can also
-  be fixed with `<`, or by finishing the step and running the define again.
-- **Answers can be piped**, one per line; that is for tests, not automation (a script that
-  writes the input file is the way to automate).
-
-Each step is one container run, about 3 to 7 s.
+What stays is the worker's define step, for tests and tools: one of Response's dialogs gone
+through with answers given by field key, and the file saved by Response itself. r2's tools make
+Response's own reference files with it. `docs/internals.md`, *How a define step works*, has
+the call.
 
 ## Results
 
@@ -305,9 +254,9 @@ code with r2x. r2x's record matches every one byte for byte:
 One known exception: two exports of the moment-and-shear case at stage 20 each have one zero
 printed with the opposite sign (`-0.0000` against `0.0000`), floating-point noise under Wine.
 
-Defining a section: under Wine, Enter through every question of `define quick` gives Newbeam's
-file byte for byte, and each dialog's answers land where Response saves them; on Windows, five
-sections made by hand and by r2x from the same answers match.
+The worker's define step: under Wine, keeping every value of Quick Define gives Newbeam's file
+byte for byte, and each dialog's answers land where Response saves them; five sections made by
+hand on Windows and by r2x from the same answers match.
 
 Everything else relies on r2x's own checks: each stage is identified from its strain profile
 against the control curves before it is copied, and a chart that appears in several views must

@@ -1,7 +1,7 @@
 # The dialogs r2x define drives
 
-Reference for builders: every field `r2x define` asks, with its control in `r2k.exe` and where
-Response saves it. How a step works is in `docs/internals.md`; what was found in Response is in
+Reference for builders: every field the define worker (`python -m r2x.worker define`) asks,
+with its control in `r2k.exe` and where Response saves it. How a step works is in `docs/internals.md`; what was found in Response is in
 `docs/history.md`, *Defining a section*.
 
 The survey by `python tools/define_survey.py` (Newbeam: Quick Define's defaults, then
