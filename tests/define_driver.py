@@ -16,7 +16,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 def response_dir() -> str:
-    return os.environ.get("R2X_RESPONSE_DIR", "Response")
+    # under pytest, conftest.py keeps the folder in $R2X_RESPONSE
+    return os.environ.get("R2X_RESPONSE_DIR") or os.environ.get("R2X_RESPONSE", "Response")
 
 
 def prefix() -> Path:

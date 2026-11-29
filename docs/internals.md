@@ -9,11 +9,13 @@ and what was found in Response along the way, is in `docs/history.md`.
 ```
 r2x (Windows)  ──wsl docker run──▶  container: Xvfb + Wine + helper.exe + the worker
                                      └── /opt/response: the user's Response-2000, read-only
+r2x (Linux)    ──docker run─────▶  the same container
+r2x (Linux)    ──python -m r2x.worker──▶  Xvfb + Wine + helper.exe on this machine (no Docker)
 ```
 
 - **The command line** (`src/r2x/cli.py`, `config.py`): standard
-  library only. It links the user's Response folder (`r2x setup`), builds one `docker run` per
-  input and shows progress. On Windows it runs docker in WSL
+  library only. It links the user's Response folder (`r2x setup`), runs one worker per input
+  by one of the two routes below, and shows progress. On Windows it runs docker in WSL
   (`wsl --exec docker`) and maps paths to `/mnt/c/...`.
 - **The image** (`Dockerfile`): Ubuntu 24.04, Wine pinned to `9.0~repack-4build3`, Xvfb, the
   helper, r2x, and a 32-bit Wine prefix made at build time. No Response: each run mounts the
@@ -25,6 +27,68 @@ r2x (Windows)  ──wsl docker run──▶  container: Xvfb + Wine + helper.ex
 - **The helper** (`src/r2x/worker/helper.c`): a small Win32 program in the same Wine prefix as
   Response, answering one command per line on stdin: list windows and controls, post and send
   messages, read the clipboard as raw CF_TEXT bytes, snap a window's picture.
+
+## The two routes, and what r2 calls
+
+r2x 0.9.1 is the version r2 pins. r2 runs r2x as a command, never imports it, and uses three
+things; they work the same by either route.
+
+| r2's call | What it gives |
+|---|---|
+| `r2x solve FILE [options] --stage all --views all --stdout` | the record on stdout, byte for byte; progress and the outcome on stderr; exit status 0 solved, 1 failed, 2 usage error, 3 reserved |
+| `r2x health --quick` | whether r2x is ready, and by which route; nothing run, nothing pulled |
+| `r2x --version` | `r2x 0.9.1` |
+
+**The route** is decided in `config.link()`, the same for every command:
+
+1. `R2X_RESPONSE_DIR` names Response's folder: **Wine** on this machine. It is the worker's
+   own variable, so a machine set up for the worker needs nothing more.
+2. Otherwise the linked folder (`R2X_RESPONSE`, else the settings file's `response`), by the
+   settings file's `route`: `wine`, or **Docker** if it names none. `r2x setup --route
+   wine|docker` writes it.
+
+By the Wine route `cli.wine_command` runs `python -m r2x.worker` with this Python (the same
+options as in the container, real paths instead of `/in` and `/out`) and `cli.wine_env` gives
+it the folder and, if the link allows an unverified build, `R2X_ALLOW_UNVERIFIED=1`, as
+`docker run -e` does. The worker's Wine prefix is `R2X_WINEPREFIX` or `~/.cache/r2x/prefix`.
+One prefix has one clipboard, which carries the exports, so by this route `r2x solve` runs its
+inputs one at a time, and **two r2x commands must not solve at once in the same prefix**: give
+each its own `R2X_WINEPREFIX` (a copy of a prepared prefix starts fastest). The image has no
+such limit: every container has its own.
+
+**`r2x health --quick`** (`cli.quick_health`) prints `key: value` lines on stdout, as many as
+it could find out, the last one `ready: yes` or `ready: no`:
+
+```
+r2x: 0.9.1
+response: /home/me/response
+linked-in: $R2X_RESPONSE_DIR
+response-exe: verified
+route: wine
+ready: yes
+```
+
+- `response-exe` is `verified`, `not verified, allowed` or `not verified` (not ready).
+- `route` is `wine` or `docker`; by Docker an `image:` line names the image.
+- Exit status 0: ready. 2: not linked, or the link is not a usable Response-2000 (the lines
+  stop where it failed). 1: linked, and the route's programs are not on PATH (`wine`,
+  `wineserver`, `Xvfb`, and `i686-w64-mingw32-gcc` unless the helper is built already; or the
+  docker command). The reason is on stderr, `r2x: not ready: ...`.
+- It reads the settings and hashes Response's program files, and looks programs up on PATH.
+  It runs none of them, so by Docker it cannot say whether the image is here.
+
+**Stopping.** SIGINT (Ctrl+C), SIGTERM and SIGHUP all stop r2x the same way
+(`src/r2x/stop.py`), in the command line and in the worker:
+
+- the worker unwinds: Response and the helper are closed, `wineserver -k` ends the prefix's
+  Wine processes, Xvfb is ended, the job's folder is removed, and no record is written. Its
+  last line is `r2x: failed: stopped`, its status 1. More signals are ignored while it does
+  this, so a second Ctrl+C cannot cut the clean-up short;
+- the command line passes the stop to every worker it started (SIGTERM; `docker run` passes it
+  on into the container), waits for them, prints `r2x: stopped` and exits with status 1. A
+  worker still there after 30 s is killed.
+- On Windows a program cannot send r2x a SIGTERM: stopping it there with `terminate()` ends the
+  client without telling the container. Ctrl+C in a console reaches all of them.
 
 ## Response's program folder
 
@@ -87,7 +151,9 @@ r2x (Windows)  ──wsl docker run──▶  container: Xvfb + Wine + helper.ex
   after the report.
 - **Progress** goes to stderr in the fixed form of `r2x/progress.py`, which the command line
   parses. Exit status: 0 solved, 1 failed, 2 usage error (e.g. a stage past the last), 3
-  reserved.
+  reserved. `r2x solve --stdout` with stderr not a terminal passes these lines on as they are
+  (`display.Display`, `echo`), before its own closing line (`[NAME] solved: ... -> stdout`, or
+  `[NAME] failed: why`), so a program running r2x can show where the solve is.
 
 ## How a define step works
 
@@ -164,7 +230,7 @@ the user's machine; the worker's runs in the image, so changing it means rebuild
 |---|---|---|
 | The disclaimer (short form) | `src/r2x/notice.py` | both: help, `health` (client); record header, report footer (image) |
 | `r2x --help`, `r2x solve --help` (`SOLVE_HELP`), subcommand help | `src/r2x/cli.py`, `build_parser` | client |
-| `setup`, `health`, solve failures | `src/r2x/cli.py` (`cmd_setup`, `describe_link`, `cmd_health`, `run_container`) | client |
+| `setup`, `health`, `health --quick`, solve failures, `r2x: stopped` | `src/r2x/cli.py` (`cmd_setup`, `describe_link`, `cmd_health`, `quick_health`, `run_worker`, `stopped`) | client |
 | Linked folder lines, unverified build | `src/r2x/response.py` (`describe`, `unverified_message`); `NOT_LINKED` in `cli.py` | client and image |
 | Solve progress (`[Newbeam] solved: ...`) | `src/r2x/display.py` | client |
 | Question labels and units | read from Response's dialogs as asked; the fields are `src/r2x/dialogs.json` | image |
@@ -189,7 +255,15 @@ python3 -m venv ~/.venvs/r2x && . ~/.venvs/r2x/bin/activate
 pip install -e '.[dev,worker]'     # worker: the image's packages (fontTools)
 ```
 
-With Response's program folder in `./Response`:
+With Response's program folder in `./Response`, the command line by the Wine route:
+
+```bash
+export R2X_RESPONSE_DIR=$PWD/Response
+r2x health --quick
+r2x solve tests/reference/newbeam/input.r2t --stdout > /tmp/Newbeam.r2x.txt
+```
+
+and the worker itself:
 
 ```bash
 python -m r2x.worker tests/reference/newbeam/input.r2t /tmp/Newbeam.r2x.txt --response-dir Response
@@ -211,11 +285,28 @@ pytest                                  # no Wine: the command line against a fa
 R2X_RESPONSE_DIR=$PWD/Response pytest   # everything, under Wine (about 10 min)
 ```
 
-- `tests/fake_docker.py` stands in for docker (`R2X_DOCKER="python tests/fake_docker.py"`): by
-  default it imitates the worker; with `FAKE_DOCKER_MODE=wine` it runs the real worker on the
-  host, with a copy of the prefix per input and the linked folder as `R2X_RESPONSE_DIR`.
-  `tests/conftest.py` links a folder for every test: Response itself under Wine, a stand-in
-  otherwise.
+The Wine tests use the prefix `R2X_WINEPREFIX` (or `~/.cache/r2x/prefix`). If anything else on
+the machine runs r2x in that prefix at the same time, tests fail with "helper exited" and
+timeouts, as each job ends by shutting the prefix's Wine down: give the test run a prefix of
+its own (`R2X_WINEPREFIX=~/.cache/r2x/prefix-tests`).
+
+- **The Docker route** is tested without Docker: `tests/fake_docker.py` stands in for it
+  (`R2X_DOCKER="python tests/fake_docker.py"`). By default it imitates the worker; with
+  `FAKE_DOCKER_MODE=wine` it runs the real worker on the host, with a copy of the prefix per
+  input and the linked folder as `R2X_RESPONSE_DIR`. The image itself is checked by hand when
+  it is built (*Releasing*).
+- **The Wine route** is tested as it runs: `tests/test_cli_wine.py` under Wine, and
+  `tests/test_cli.py` with `tests/fake_worker.py` standing in for the worker
+  (`R2X_WORKER="python tests/fake_worker.py"`).
+- `tests/conftest.py` links a folder for every test (Response itself under Wine, a stand-in
+  otherwise) and takes `R2X_RESPONSE_DIR` out of each test's environment, so that a test is on
+  the Docker route unless it asks for the other (`wine_route`).
+- **r2's calls**: `r2x solve ... --stdout` by both routes (`tests/test_cli.py`,
+  `test_stdout_by_the_wine_route_is_what_docker_gives`; `tests/test_cli_wine.py`,
+  `test_solve_to_stdout_by_both_routes_is_the_same_record`), `r2x health --quick`
+  (`test_health_quick_*`; `test_health_by_the_wine_route`), an interrupt
+  (`test_an_interrupt_ends_quietly`; `test_an_interrupt_leaves_no_wine_or_xvfb_behind`), and
+  the worker's define step (`tests/test_define_wine.py`, `tests/test_define_cases_wine.py`).
 - **Reference cases** (`tests/reference/`): exports copied by hand in Response on Windows,
   sharing no code with r2x; `capture.ps1` only saves the clipboard to the right file name.
   `tests/test_worker_wine.py` compares the record with them byte for byte. Adding a case:

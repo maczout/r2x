@@ -97,14 +97,3 @@ def test_messages_are_one_json_object_a_line():
     for bad in ('["ask"]', '{"ask": 1, "say": 2}'):
         with pytest.raises(ValueError, match="not a define message"):
             ask.read_line(bad)
-
-
-def test_ctrl_c_on_the_command_line_stops_without_a_traceback(monkeypatch, capsys):
-    from r2x import cli
-
-    def interrupted(a):
-        raise KeyboardInterrupt
-    monkeypatch.setattr(cli, "cmd_health", interrupted)
-    assert cli.main(["health"]) == 1
-    assert "r2x: stopped (Ctrl+C)" in capsys.readouterr().err
-

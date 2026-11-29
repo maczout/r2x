@@ -1,14 +1,18 @@
-"""The command line, with tests/fake_docker.py standing in for Docker (no Wine needed)."""
+"""The command line by both routes, with tests/fake_docker.py standing in for Docker and
+tests/fake_worker.py for the worker under Wine (no Wine needed)."""
 import hashlib
 import io
 import json
 import os
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
+import conftest
 from r2x import __version__, cli, record, response
 from r2x.notice import DISCLAIMER
 from r2x.settings import Settings
@@ -21,6 +25,7 @@ from r2x.views import ALL as ALL_VIEWS, parse_views
 
 HERE = Path(__file__).parent
 FAKE_DOCKER = f'"{sys.executable}" "{HERE / "fake_docker.py"}"'
+FAKE_WORKER = f'"{sys.executable}" "{HERE / "fake_worker.py"}"'
 
 
 def parse(*argv):
@@ -144,7 +149,7 @@ def cases(tmp_path, monkeypatch):
     d.mkdir()
     for name, text in [("beam", "ok"), ("bad", "fail"), ("scope", "outofscope"), ("crash", "crash"),
                        ("noout", "noout"), ("noreport", "noreport"), ("slow1", "slow"),
-                       ("slow2", "slow")]:
+                       ("slow2", "slow"), ("hang", "hang")]:
         (d / f"{name}.r2t").write_text(text)
     return d
 
@@ -314,6 +319,249 @@ def test_health(cases):
     assert code == 0 and b"r2x client" in out and b'"r2x_version": "fake"' in out
     assert b"Response-2000: " in out and b'"response_dir": "' in out    # mounted
     assert " ".join(DISCLAIMER.split()[:4]).encode() in out           # the disclaimer
+
+
+# -- the Wine route: the worker on this machine --------------------------------------------------
+@pytest.fixture
+def wine_cases(cases, wine_route, monkeypatch):
+    """The cases by the Wine route, with a stand-in for the worker; Docker is not to be found."""
+    monkeypatch.setenv("R2X_WORKER", FAKE_WORKER)
+    return cases
+
+
+def test_stdout_by_the_wine_route_is_what_docker_gives(cases, monkeypatch):
+    """r2's one call, `r2x solve FILE [options] --stdout`, by both routes: the same record."""
+    argv = ["solve", str(cases / "beam.r2t"), "--stage", "all", "--views", "all", "--increment",
+            "0,1,1", "--stdout"]
+    code, by_docker, err = r2x(*argv)
+    assert code == 0, err
+    monkeypatch.setenv("R2X_RESPONSE_DIR", os.environ["R2X_RESPONSE"])
+    monkeypatch.setenv("R2X_WORKER", FAKE_WORKER)
+    monkeypatch.setenv("R2X_DOCKER", "/nowhere/docker")
+    code, by_wine, err = r2x(*argv)
+    assert code == 0, err
+    assert by_wine == by_docker and record.decode(by_wine).stages() == list(range(10))
+    assert record.decode(by_wine).header["increment"] == "0,1,1"
+
+
+def test_stdout_passes_the_workers_progress_on(wine_cases):
+    """With stderr not a terminal, a program running r2x sees where the solve is."""
+    code, out, err = r2x("solve", str(wine_cases / "beam.r2t"), "--stage", "0,9", "--stdout")
+    assert code == 0, err
+    assert err.splitlines() == ["r2x: solving", "r2x: solved: 10 stages, peak 7",
+                                "r2x: stage 0 (1/2)", "r2x: stage 9 (2/2)",
+                                "[beam] solved: 10 stages, peak 7 -> stdout (" +
+                                err.splitlines()[-1].split("(")[-1]]
+    code, out, err = r2x("solve", str(wine_cases / "beam.r2t"), "--stdout", "-q")
+    assert code == 0 and err == "" and out
+
+
+def test_files_and_a_report_by_the_wine_route(wine_cases, tmp_path):
+    code, out, err = r2x("solve", str(wine_cases / "beam.r2t"), "--report", "--out",
+                         str(tmp_path / "res"))
+    assert code == 0, err
+    assert out == b"" and err.startswith("[beam] solved: 10 stages, peak 7 -> ")
+    assert record.read(tmp_path / "res" / "beam.r2x.txt").stages() == [7]
+    assert (tmp_path / "res" / "beam.r2x.html").is_file()
+
+
+@pytest.mark.parametrize("name, status, message", [
+    ("bad", 1, "[bad] failed: Response shows a dialog 'Invalid File'"),
+    ("scope", 3, "[scope] out of scope: an analysis r2x does not cover"),
+    ("crash", 1, "[crash] failed: exit status 1: Traceback"),
+    ("noout", 1, "[noout] failed: the worker finished but wrote no noout.r2x.txt"),
+])
+def test_failures_by_the_wine_route(wine_cases, name, status, message):
+    code, out, err = r2x("solve", str(wine_cases / f"{name}.r2t"), "--stdout")
+    assert code == status and message in err and out == b""
+
+
+def test_no_input_by_the_wine_route(wine_cases, monkeypatch):
+    monkeypatch.chdir(wine_cases)
+    code, out, err = r2x("solve", "--stdout")
+    assert code == 0 and record.decode(out).header["input-name"] == "File > New"
+
+
+def test_several_inputs_by_the_wine_route_go_one_at_a_time(wine_cases):
+    t = time.monotonic()
+    code, _, err = r2x("solve", str(wine_cases / "slow*.r2t"), "-p", "2")
+    assert code == 0 and "r2x: 2 of 2 solved" in err
+    assert "r2x: note: under Wine on this machine, inputs are solved one at a time" in err
+    assert time.monotonic() - t > 2          # each takes a second: not at once
+
+
+def test_the_route_can_be_set_once_with_setup(unlinked, cases, monkeypatch):
+    """r2x's own setting, for where $R2X_RESPONSE_DIR is not set: r2x setup --route wine."""
+    monkeypatch.setenv("R2X_WORKER", FAKE_WORKER)
+    monkeypatch.setenv("R2X_DOCKER", "/nowhere/docker")
+    code, out, err = r2x("setup", "--response", str(unlinked), "--allow-unverified")
+    assert code == 2 and "cannot run '/nowhere/docker'" in err       # the Docker route
+    code, out, err = r2x("setup", "--route", "wine")
+    saved = json.loads(Path(os.environ["R2X_CONFIG"]).read_text())
+    assert saved == {"response": str(unlinked.resolve()), "allow_unverified": True,
+                     "route": "wine"}
+    # the unverified build that setup allowed is allowed in the worker too
+    code, out, err = r2x("solve", str(cases / "beam.r2t"), "--stdout")
+    assert code == 0 and record.decode(out).stages() == [7], err
+    code, out, err = r2x("setup", "--route", "docker")
+    assert r2x("solve", str(cases / "beam.r2t"), "--stdout")[0] == 1   # Docker again: not here
+
+
+def test_an_unverified_build_needs_allowing_by_the_wine_route_too(unlinked, cases, monkeypatch):
+    monkeypatch.setenv("R2X_RESPONSE_DIR", str(unlinked))
+    monkeypatch.setenv("R2X_WORKER", FAKE_WORKER)
+    code, _, err = r2x("solve", str(cases / "beam.r2t"), "--stdout")
+    assert code == 2 and "--allow-unverified" in err
+    monkeypatch.setenv("R2X_ALLOW_UNVERIFIED", "1")
+    assert r2x("solve", str(cases / "beam.r2t"), "--stdout")[0] == 0
+    monkeypatch.setenv("R2X_RESPONSE_DIR", str(unlinked / "nowhere"))
+    code, _, err = r2x("solve", str(cases / "beam.r2t"), "--stdout")
+    assert code == 2 and "no folder" in err and "$R2X_RESPONSE_DIR names it" in err
+
+
+# -- r2x health --quick: ready or not, with nothing run -----------------------------------------
+@pytest.fixture
+def tripwire(tmp_path, monkeypatch):
+    """A docker that records being run: health --quick must not run it."""
+    ran = tmp_path / "docker-ran"
+    script = tmp_path / "docker"
+    script.write_text(f"#!/bin/sh\necho ran >> '{ran}'\nexit 1\n")
+    script.chmod(0o755)
+    monkeypatch.setenv("R2X_DOCKER", str(script))
+    return ran
+
+
+def programs(folder: Path, *names: str) -> str:
+    """A PATH with only these programs on it."""
+    folder.mkdir()
+    for name in names:
+        (folder / name).write_text("#!/bin/sh\nexit 1\n")
+        (folder / name).chmod(0o755)
+    return str(folder)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="uses shell scripts as programs")
+def test_health_quick_by_the_docker_route(tripwire):
+    code, out, err = r2x("health", "--quick")
+    assert code == 0, err
+    assert out.decode().splitlines() == [
+        f"r2x: {__version__}", f"response: {os.environ['R2X_RESPONSE']}",
+        "linked-in: $R2X_RESPONSE",
+        "response-exe: " + ("verified" if conftest.REAL else "not verified, allowed"),
+        "route: docker", f"image: ghcr.io/maczout/r2x:{__version__}", "ready: yes"]
+    assert err == "" and not tripwire.exists()                # nothing was run
+
+
+@pytest.mark.skipif(os.name == "nt", reason="uses shell scripts as programs")
+def test_health_quick_by_the_wine_route(tripwire, wine_route, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))                 # no helper built yet
+    monkeypatch.setenv("PATH", programs(tmp_path / "bin", "wine", "wineserver", "Xvfb",
+                                        "i686-w64-mingw32-gcc"))
+    code, out, err = r2x("health", "--quick")
+    assert code == 0, err
+    lines = out.decode().splitlines()
+    assert lines[1:3] == [f"response: {os.environ['R2X_RESPONSE_DIR']}",
+                          "linked-in: $R2X_RESPONSE_DIR"]
+    assert lines[-2:] == ["route: wine", "ready: yes"] and not any("image" in l for l in lines)
+    # what the route needs and is not here: status 1, and which
+    monkeypatch.setenv("PATH", programs(tmp_path / "less", "wine"))
+    code, out, err = r2x("health", "--quick")
+    assert code == 1 and out.decode().splitlines()[-2:] == ["route: wine", "ready: no"]
+    assert "r2x: not ready: Wine on this machine needs wineserver, Xvfb, i686-w64-mingw32-gcc" \
+        in err
+    assert not tripwire.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="uses shell scripts as programs")
+def test_health_quick_when_not_ready(unlinked, tripwire, monkeypatch):
+    code, out, err = r2x("health", "--quick")                 # not linked
+    assert code == 2 and out.decode().splitlines() == [f"r2x: {__version__}", "ready: no"]
+    assert "r2x: not ready: Response-2000 is not linked: r2x setup --response FOLDER" in err
+    monkeypatch.setenv("R2X_RESPONSE", str(unlinked))         # a build that is not verified
+    code, out, err = r2x("health", "--quick")
+    assert code == 2 and b"response-exe: not verified\n" in out and b"ready: no" in out
+    assert "--allow-unverified" in err
+    monkeypatch.setenv("R2X_ALLOW_UNVERIFIED", "1")
+    monkeypatch.setenv("R2X_DOCKER", "/nowhere/docker")       # linked, and no docker
+    code, out, err = r2x("health", "--quick")
+    assert code == 1 and b"route: docker" in out and b"ready: no" in out
+    assert "needs /nowhere/docker, not found on this machine" in err
+    assert not tripwire.exists()
+    assert not Path(os.environ["R2X_CONFIG"]).exists()        # and nothing was written
+
+
+# -- an interrupt ends quietly --------------------------------------------------------------------
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def stop_a_solve(cases, tmp_path, stop: int, *options) -> tuple[int, bytes, str, int]:
+    """Start `r2x solve hang.r2t`, stop it once its worker is solving, and return r2x's exit
+    status, stdout, stderr and the worker's process ID."""
+    pid_file = tmp_path / "worker.pid"
+    env = dict(os.environ, PYTHONPATH=str(HERE.parent / "src"), FAKE_WORKER_PID=str(pid_file))
+    p = subprocess.Popen([sys.executable, "-m", "r2x.cli", "solve", str(cases / "hang.r2t"),
+                          *options], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    for _ in range(200):
+        if pid_file.is_file() and pid_file.read_text():
+            break
+        time.sleep(0.05)
+    worker = int(pid_file.read_text())
+    assert alive(worker)
+    p.send_signal(stop)
+    out, err = p.communicate(timeout=20)
+    return p.returncode, out, err.decode(), worker
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
+@pytest.mark.parametrize("route", ["docker", "wine"])
+@pytest.mark.parametrize("stop", [signal.SIGTERM, signal.SIGINT])
+def test_an_interrupt_ends_quietly(cases, tmp_path, monkeypatch, route, stop):
+    """SIGTERM is how r2 stops a kernel; SIGINT is Ctrl+C. No traceback, the worker gone
+    (which shuts down its Wine and Xvfb: tests/test_cli_wine.py), no record, status 1."""
+    if route == "wine":
+        monkeypatch.setenv("R2X_RESPONSE_DIR", os.environ["R2X_RESPONSE"])
+        monkeypatch.setenv("R2X_WORKER", FAKE_WORKER)
+    code, out, err, worker = stop_a_solve(cases, tmp_path, stop, "--stdout")
+    assert code == 1 and out == b""
+    assert err.splitlines()[-1] == "r2x: stopped" and "Traceback" not in err
+    assert "failed" not in err                      # one line says it, not one per input too
+    assert not alive(worker)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
+def test_an_interrupt_with_several_inputs_leaves_no_record(cases, tmp_path):
+    code, out, err, worker = stop_a_solve(cases, tmp_path, signal.SIGTERM,
+                                          str(cases / "slow*.r2t"), "-p", "3")
+    assert code == 1 and err.splitlines()[-1] == "r2x: stopped" and "Traceback" not in err
+    assert not alive(worker) and not (cases / "hang.r2x.txt").exists()
+
+
+def test_ctrl_c_on_the_command_line_stops_without_a_traceback(monkeypatch, capsys):
+    def interrupted(a):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(cli, "cmd_health", interrupted)
+    assert cli.main(["health"]) == 1
+    assert capsys.readouterr().err == "r2x: stopped\n"
+
+
+def test_display_passes_progress_on_when_asked():
+    out = io.StringIO()
+    with Display(out, live=False, echo=True) as d:
+        job = d.add("beam")
+        d.start(job)
+        for e in (Event("note", "creating Wine prefix (first run only)"), Event("solving"),
+                  Event("solved", count=10, stage=7), Event("stage", stage=7, done=1, total=1)):
+            d.event(job, e)
+        d.finish(job, 0, where="stdout")
+    lines = out.getvalue().splitlines()
+    assert lines[:4] == ["r2x: note: creating Wine prefix (first run only)", "r2x: solving",
+                         "r2x: solved: 10 stages, peak 7", "r2x: stage 7 (1/1)"]
+    assert lines[4].startswith("[beam] solved: 10 stages, peak 7 -> stdout") and len(lines) == 5
 
 
 # -- linking Response-2000 (r2x setup) ----------------------------------------------------------

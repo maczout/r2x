@@ -11,6 +11,8 @@ FAKE_DOCKER_MODE=fake (default) imitates the worker without Wine. The input's te
     fail   -> "failed", exit 1          outofscope -> "out of scope", exit 3
     crash  -> a traceback, exit 1       noout  -> exit 0 without writing a record
     slow   -> takes about a second      noreport -> exit 0 without writing a report
+    hang   -> writes its process ID to $FAKE_WORKER_PID and "solves" until it is stopped; a
+              stop (SIGTERM, SIGINT) ends it as it ends the worker: "failed: stopped", exit 1
     otherwise: 10 stages, peak 7, and a stub report if one is asked for
 FAKE_DOCKER_MODE=wine runs the real worker on this machine instead, with its own copy of the Wine
 prefix as each container has, so that inputs can run in parallel (needs $R2X_RESPONSE_DIR).
@@ -74,6 +76,17 @@ def fake_worker(inp: Path | None, out: Path, stage: str, settings: dict[str, str
     say(Event("solving"))
     if "slow" in text:
         time.sleep(1)
+    if "hang" in text:
+        from r2x.stop import quiet_stop
+        with quiet_stop():
+            try:
+                Path(os.environ["FAKE_WORKER_PID"]).write_text(str(os.getpid()))
+                for n in range(1, 600):
+                    say(Event("solving", count=n))
+                    time.sleep(0.1)
+            except KeyboardInterrupt:
+                say(Event("failed", "stopped"))
+        return 1
     if "crash" in text:
         print("Traceback (most recent call last):\nRuntimeError: boom", file=sys.stderr)
         return 1

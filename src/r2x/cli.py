@@ -1,25 +1,34 @@
-"""r2x command line: solves each input in the r2x container and keeps its raw record.
+"""r2x command line: solves each input with r2x's worker and keeps its raw record.
 
-Using it is in docs/guide.md, and the decisions behind it in docs/history.md. The container
-runs once per input: in Docker inside WSL on Windows (`wsl --exec docker ...`), with `docker`
-directly elsewhere. Standard library only.
+Using it is in docs/guide.md, and the decisions behind it in docs/history.md. The worker runs
+once per input, by one of two routes (r2x/config.py; docs/internals.md, The two routes):
+
+- Docker: in r2x's image, with `docker` (inside WSL on Windows: `wsl --exec docker ...`);
+- Wine: on this machine, under Wine directly (`python -m r2x.worker`), where
+  $R2X_RESPONSE_DIR names Response's folder or `r2x setup --route wine` was given.
+
+Standard library only.
 
 Response-2000 is the user's own: `r2x setup --response FOLDER` links its program folder once
-(r2x/config.py), and every run mounts it read-only at /opt/response.
+(r2x/config.py). The Docker route mounts it read-only at /opt/response.
 
 Environment:
+  R2X_RESPONSE_DIR     Response-2000's program folder, run under Wine on this machine
   R2X_IMAGE            image name (default ghcr.io/maczout/r2x:VERSION, this client's version)
   R2X_DOCKER           command that runs docker, e.g. "sudo docker" (default: see above)
   R2X_WSL_DISTRO       WSL distribution with Docker (default: WSL's default distribution)
   R2X_RESPONSE         Response-2000's program folder, instead of the one setup linked
   R2X_ALLOW_UNVERIFIED 1: run a build of r2k.exe that r2x has not been checked against
   R2X_CONFIG           the settings file, instead of the usual place (r2x/config.py)
+  R2X_WORKER           command that runs the worker under Wine (default: this Python's
+                       `python -m r2x.worker`); for tests
 """
 
 from __future__ import annotations
 
 import argparse
 import glob
+import json
 import os
 import shlex
 import shutil
@@ -27,7 +36,9 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 
 from r2x import __version__, config, progress
@@ -38,6 +49,7 @@ from r2x.response import (ALLOW_ENV, Program, ResponseError, read_program,
                           unverified_message)
 from r2x.settings import FACTORS, UNITS, Settings, parse_loads, parse_more_detail
 from r2x.stages import StageError, StageSpec, parse_stages
+from r2x.stop import quiet_stop
 from r2x.views import ViewError, format_views, parse_views
 
 DEFAULT_IMAGE = f"ghcr.io/maczout/r2x:{__version__}"   # the published image, this version
@@ -83,8 +95,17 @@ NOT_LINKED = ("Response-2000 is not linked: r2x setup --response FOLDER, where F
               "program folder (the one with r2k.exe)")
 
 
-def linked_program() -> tuple[Program, bool]:
-    """The linked program folder, checked, and whether an unverified r2k.exe is allowed."""
+@dataclass
+class Linked:
+    """The linked Response-2000 and the route the worker runs by (r2x/config.py)."""
+    program: Program
+    allow_unverified: bool
+    route: str = config.DOCKER      # config.WINE or config.DOCKER
+    source: str = ""                # where the folder came from, for messages
+
+
+def read_link() -> Linked:
+    """The linked program folder, read and hashed. Raises UsageError if there is none."""
     try:
         link = config.link()
     except ValueError as e:
@@ -94,11 +115,25 @@ def linked_program() -> tuple[Program, bool]:
     try:
         program = read_program(link.folder)
     except (ResponseError, OSError) as e:
+        if link.source == f"${config.WORKER_ENV}":
+            raise UsageError(f"{e} (${config.WORKER_ENV} names it)")
         raise UsageError(f"{e} (linked in {link.source}; r2x setup --response FOLDER links "
                          f"another)")
-    if not program.verified and not link.allow_unverified:
-        raise UsageError(unverified_message(program))
-    return program, link.allow_unverified
+    return Linked(program, link.allow_unverified, link.route, link.source)
+
+
+def linked() -> Linked:
+    """The linked program folder, checked: an unverified r2k.exe is refused unless allowed."""
+    link = read_link()
+    if not link.program.verified and not link.allow_unverified:
+        raise UsageError(unverified_message(link.program))
+    return link
+
+
+def linked_program() -> tuple[Program, bool]:
+    """The linked program folder, checked, and whether an unverified r2k.exe is allowed."""
+    link = linked()
+    return link.program, link.allow_unverified
 
 
 def response_mounts(program: Program, allow_unverified: bool) -> list[str]:
@@ -109,6 +144,33 @@ def response_mounts(program: Program, allow_unverified: bool) -> list[str]:
 
 def linked_mounts() -> list[str]:
     return response_mounts(*linked_program())
+
+
+def wine_env(link: Linked) -> dict[str, str]:
+    """The worker's environment under Wine directly: Response's folder, and an unverified
+    r2k.exe allowed if the link allows it (as docker run -e does on the other route)."""
+    env = dict(os.environ, **{config.WORKER_ENV: str(link.program.folder)})
+    if link.allow_unverified and not link.program.verified:
+        env[ALLOW_ENV] = "1"
+    return env
+
+
+def route_missing(route: str) -> list[str]:
+    """What the route needs and this machine does not have, looked for and not run."""
+    if route == config.DOCKER:
+        docker = docker_command()[0]
+        return [] if shutil.which(docker) else [docker]
+    missing = [name for name in ("wine", "wineserver", "Xvfb") if not shutil.which(name)]
+    from r2x.worker.runner import default_cache, helper_path     # standard library only
+    if not helper_path(default_cache()).is_file() and not shutil.which("i686-w64-mingw32-gcc"):
+        missing.append("i686-w64-mingw32-gcc (mingw-w64, to build r2x's helper)")
+    return missing
+
+
+def describe_route(route: str, image: str) -> str:
+    if route == config.WINE:
+        return "Wine on this machine"
+    return f"Docker ({' '.join(docker_command())}), image {image}"
 
 
 # -- inputs and outputs -------------------------------------------------------------------------
@@ -153,6 +215,13 @@ def overall_status(statuses: list[int]) -> int:
 
 
 # -- one input ----------------------------------------------------------------------------------
+def worker_options(stages: StageSpec, settings: Settings, views=None,
+                   more_detail: int | str = 0) -> list[str]:
+    """The worker's options for one solve, the same by either route."""
+    return ["--stage", str(stages), *(["--views", format_views(views)] if views else []),
+            *settings.args(), *(["--more-detail", str(more_detail)] if more_detail else [])]
+
+
 def container_command(inp: Path | None, record: Path, stages: StageSpec, settings: Settings,
                       image: str, report: Path | None = None, views=None,
                       more_detail: int | str = 0, link: list[str] = ()) -> list[str]:
@@ -164,43 +233,128 @@ def container_command(inp: Path | None, record: Path, stages: StageSpec, setting
         "run", "--rm", "--pull", "never", "--network", "none", *link, *mounts,
         "-v", f"{docker_path(record.parent)}:/out",
         image, "python", "-m", "r2x.worker", *worker_input, f"/out/{record.name}",
-        "--stage", str(stages), *(["--views", format_views(views)] if views else []),
-        *settings.args(),
-        *(["--more-detail", str(more_detail)] if more_detail else []),
+        *worker_options(stages, settings, views, more_detail),
         *(["--report", f"/out/{report.name}"] if report is not None else []),
     ]
 
 
-def run_container(inp: Path | None, record: Path, stages: StageSpec, settings: Settings,
-                  image: str, display: Display, job: Job,
-                  report: Path | None = None, views=None,
-                  more_detail: int | str = 0, link: list[str] = ()) -> tuple[int, str]:
-    """Solve one input in its own container; return its exit status and, if it failed, why."""
-    cmd = container_command(inp, record, stages, settings, image, report, views, more_detail,
-                            link)
+def worker_command() -> list[str]:
+    """The worker on this machine: this Python's, unless $R2X_WORKER names another command."""
+    if os.environ.get("R2X_WORKER"):
+        return shlex.split(os.environ["R2X_WORKER"])
+    return [sys.executable, "-m", "r2x.worker"]
+
+
+def wine_command(inp: Path | None, record: Path, stages: StageSpec, settings: Settings,
+                 report: Path | None = None, views=None,
+                 more_detail: int | str = 0) -> list[str]:
+    """The worker on this machine, under Wine directly, for one input (run with wine_env)."""
+    return [*worker_command(), *([str(inp)] if inp is not None else ["--new"]),
+            str(record), *worker_options(stages, settings, views, more_detail),
+            *(["--report", str(report)] if report is not None else [])]
+
+
+def solve_command(link: Linked, inp: Path | None, record: Path, stages: StageSpec,
+                  settings: Settings, image: str, report: Path | None = None, views=None,
+                  more_detail: int | str = 0) -> tuple[list[str], dict[str, str] | None]:
+    """The worker's command for one input by the link's route, and its environment (None: this
+    process's)."""
+    if link.route == config.WINE:
+        return wine_command(inp, record, stages, settings, report, views, more_detail), \
+            wine_env(link)
+    mounts = response_mounts(link.program, link.allow_unverified)
+    return container_command(inp, record, stages, settings, image, report, views, more_detail,
+                             mounts), None
+
+
+# The workers running now, so that an interrupt can stop them (stop_workers).
+_running: list[subprocess.Popen] = []
+_running_lock = threading.Lock()
+_stopping = threading.Event()
+STOPPED = "stopped"
+STOP_GRACE = 30.0       # seconds a stopped worker gets to shut Response down before it is killed
+
+
+def stop_workers() -> None:
+    """Stop every worker still running. Each shuts down its Response, Wine and Xvfb and ends
+    (r2x.worker: SIGTERM is its quiet stop, and `docker run` passes it on to the container);
+    one that has not ended after STOP_GRACE is killed."""
+    _stopping.set()
+    with _running_lock:
+        procs = list(_running)
+    for proc in procs:
+        if proc.poll() is None:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+
+    def kill_the_rest():
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+    timer = threading.Timer(STOP_GRACE, kill_the_rest)
+    timer.daemon = True
+    timer.start()
+
+
+def end_worker(proc: subprocess.Popen) -> None:
+    """Stop one worker and wait until it has ended, killing it after STOP_GRACE."""
+    if proc.poll() is None:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+    try:
+        proc.wait(STOP_GRACE)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+
+
+def run_worker(cmd: list[str], env: dict[str, str] | None, record: Path, image: str,
+               display: Display, job: Job, report: Path | None = None) -> tuple[int, str]:
+    """Solve one input with its own worker; return its exit status and, if it failed, why."""
+    if _stopping.is_set():
+        return FAILED, STOPPED
     display.start(job)
     try:
-        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.PIPE, text=True, encoding="utf-8",
-                                errors="replace")
+        with _running_lock:
+            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                                    errors="replace", env=env)
+            _running.append(proc)
     except FileNotFoundError:
+        if env is not None:                      # the worker itself, under Wine here
+            return FAILED, f"cannot run {cmd[0]!r}"
         hint = "is WSL installed?" if os.name == "nt" else "is Docker installed?"
         return FAILED, f"cannot run {cmd[0]!r} ({hint})"
     reason, other = "", []
-    for line in proc.stderr:
-        e = progress.parse(line)
-        if e is None:
-            if line.strip():
-                other.append(line.rstrip())
-        elif e.kind in ("failed", "usage", "out-of-scope"):
-            reason = e.text
-        elif e.kind != "wrote":
-            display.event(job, e)
-    code = proc.wait()
+    try:
+        for line in proc.stderr:
+            e = progress.parse(line)
+            if e is None:
+                if line.strip():
+                    other.append(line.rstrip())
+            elif e.kind in ("failed", "usage", "out-of-scope"):
+                reason = e.text
+            elif e.kind != "wrote":
+                display.event(job, e)
+        code = proc.wait()
+    except KeyboardInterrupt:      # in the main thread (one input): stop this worker first
+        _stopping.set()
+        end_worker(proc)
+        raise
+    finally:
+        with _running_lock:
+            _running.remove(proc)
+    if _stopping.is_set():
+        return FAILED, STOPPED
     if code == SOLVED:
         for path in (record, report):
             if path is not None and not path.is_file():
-                return FAILED, f"the container finished but wrote no {path.name}"
+                what = "worker" if env is not None else "container"
+                return FAILED, f"the {what} finished but wrote no {path.name}"
         return SOLVED, ""
     if code in (FAILED, USAGE, OUT_OF_SCOPE) and reason:
         return code, reason
@@ -225,7 +379,7 @@ def cmd_solve(a) -> int:
     check_solve_args(a)
     inputs: list[Path | None] = expand_inputs(a.inputs) if a.inputs else [None]
     live = sys.stderr.isatty()
-    link = linked_mounts()
+    link = linked()
     if a.stdout:
         if len(inputs) != 1:
             raise UsageError(f"--stdout takes one input; {len(inputs)} given")
@@ -246,33 +400,51 @@ def cmd_solve(a) -> int:
     for p in existing:
         p.unlink()
 
+    # Under Wine directly the workers share one Wine prefix, whose clipboard carries the
+    # exports: one at a time. In Docker each container has its own.
+    parallel = 1 if link.route == config.WINE else a.parallel
+    if parallel != a.parallel and len(inputs) > 1 and not a.quiet:
+        print("r2x: note: under Wine on this machine, inputs are solved one at a time",
+              file=sys.stderr)
+
     with Display(sys.stderr, live, a.quiet) as display:
         jobs = [display.add(job_name(i)) for i in inputs]
 
         def solve(k: int) -> int:
-            status, reason = run_container(inputs[k], records[k], a.stage, settings_from(a),
-                                           a.image, display, jobs[k], reports[k], a.views,
-                                           a.more_detail, link)
-            where = str(records[k]) + (f", {reports[k].name}" if reports[k] else "")
-            display.finish(jobs[k], status, reason, where)
+            cmd, env = solve_command(link, inputs[k], records[k], a.stage, settings_from(a),
+                                     a.image, reports[k], a.views, a.more_detail)
+            status, reason = run_worker(cmd, env, records[k], a.image, display, jobs[k],
+                                        reports[k])
+            if reason != STOPPED:
+                where = str(records[k]) + (f", {reports[k].name}" if reports[k] else "")
+                display.finish(jobs[k], status, reason, where)
             return status
 
-        with ThreadPoolExecutor(max_workers=a.parallel) as pool:
-            statuses = list(pool.map(solve, range(len(inputs))))
+        with ThreadPoolExecutor(max_workers=parallel) as pool:
+            try:
+                statuses = list(pool.map(solve, range(len(inputs))))
+            except KeyboardInterrupt:
+                stop_workers()      # before the pool waits for them
+                raise
         display.summary()
     return overall_status(statuses)
 
 
-def solve_to_stdout(inp: Path | None, a, live: bool, link: list[str]) -> int:
-    """Solve into a temporary folder, then copy the record's bytes to stdout unchanged."""
+def solve_to_stdout(inp: Path | None, a, live: bool, link: Linked) -> int:
+    """Solve into a temporary folder, then copy the record's bytes to stdout unchanged.
+
+    With stderr not a terminal, the worker's progress lines are passed on as they come
+    (r2x/progress.py: `r2x: stage 12 (13/60)`), so a program that runs r2x can show where the
+    solve is."""
     with tempfile.TemporaryDirectory(prefix="r2x-") as tmp:
         record = Path(tmp) / f"{job_name(inp)}{RECORD_SUFFIX}"
-        with Display(sys.stderr, live, a.quiet) as display:
+        with Display(sys.stderr, live, a.quiet, echo=not live) as display:
             job = display.add(job_name(inp))
-            status, reason = run_container(inp, record, a.stage, settings_from(a), a.image,
-                                           display, job, views=a.views,
-                                           more_detail=a.more_detail, link=link)
-            display.finish(job, status, reason, "stdout")
+            cmd, env = solve_command(link, inp, record, a.stage, settings_from(a), a.image,
+                                     views=a.views, more_detail=a.more_detail)
+            status, reason = run_worker(cmd, env, record, a.image, display, job)
+            if reason != STOPPED:
+                display.finish(job, status, reason, "stdout")
         if status == SOLVED:
             # The binary buffer, so that Windows cannot rewrite the record's line endings.
             try:
@@ -285,32 +457,44 @@ def solve_to_stdout(inp: Path | None, a, live: bool, link: list[str]) -> int:
     return status
 
 
-def describe_link() -> list[str]:
-    """r2x health's and setup's line on the linked Response, and its mounts if usable."""
+def describe_link() -> Linked | None:
+    """r2x health's and setup's lines on the linked Response; the link, if it is usable."""
     try:
-        link = config.link()
-    except ValueError as e:
-        print(f"Response-2000: {e}")
-        return []
-    if link.folder is None:
-        print(f"Response-2000: not linked (r2x setup --response FOLDER)")
-        return []
-    try:
-        program = read_program(link.folder)
-    except (ResponseError, OSError) as e:
-        print(f"Response-2000: {e} (linked in {link.source})")
-        return []
+        link = read_link()
+    except UsageError as e:
+        text = str(e)
+        print("Response-2000: not linked (r2x setup --response FOLDER)" if text == NOT_LINKED
+              else f"Response-2000: {text}")
+        return None
+    program = link.program
     allowed = "; allowed (--allow-unverified)" if link.allow_unverified and not \
         program.verified else ""
     print(f"Response-2000: {program.folder} (linked in {link.source})")
     print(f"  {program.describe()}{allowed}")
-    return response_mounts(program, link.allow_unverified)
+    return link
 
 
 def cmd_health(a) -> int:
-    print(f"r2x client {__version__}; image {a.image}; docker: {' '.join(docker_command())}")
+    if a.quick:
+        return quick_health(a)
+    try:
+        route = config.link().route
+    except ValueError:
+        route = config.DOCKER
+    print(f"r2x client {__version__}; runs Response by: {describe_route(route, a.image)}")
     print(textwrap.fill(DISCLAIMER, 78))
-    mounts = describe_link()
+    link = describe_link()
+    if route == config.WINE:
+        # The worker's versions on this machine. With no usable link, Response's are null.
+        from r2x.worker import info                         # standard library only
+        try:
+            found = info.versions(link.program.folder if link else None)
+        except FileNotFoundError:
+            print("cannot run 'wine'", file=sys.stderr)
+            return FAILED
+        print(json.dumps(found, indent=2))
+        return SOLVED
+    mounts = response_mounts(link.program, link.allow_unverified) if link else []
     cmd = docker_command() + ["run", "--rm", "--pull", "never", "--network", "none", *mounts,
                               a.image, "python", "-m", "r2x.worker.info"]
     try:
@@ -325,6 +509,44 @@ def cmd_health(a) -> int:
     return SOLVED
 
 
+def quick_health(a) -> int:
+    """r2x health --quick: whether r2x is ready to solve here, and by which route.
+
+    It reads r2x's settings and Response's program folder and looks for the route's programs
+    on PATH. It runs nothing and pulls nothing, so it does not say whether the Docker image is
+    here (r2x health runs it; r2x setup pulls it). On stdout, `key: value` lines, as many as
+    could be found out, ending with `ready: yes` or `ready: no`; why not, on stderr.
+    Exit status: 0 ready, 2 not linked to a usable Response-2000, 1 the route's programs are
+    missing."""
+    def not_ready(status: int, why: str) -> int:
+        print("ready: no")
+        print(f"r2x: not ready: {why}", file=sys.stderr)
+        return status
+
+    print(f"r2x: {__version__}")
+    try:
+        link = read_link()
+    except UsageError as e:
+        return not_ready(USAGE, str(e))
+    program = link.program
+    print(f"response: {program.folder}")
+    print(f"linked-in: {link.source}")
+    print("response-exe: " + ("verified" if program.verified else
+                              "not verified, allowed" if link.allow_unverified else
+                              "not verified"))
+    print(f"route: {link.route}")
+    if link.route == config.DOCKER:
+        print(f"image: {a.image}")
+    if not program.verified and not link.allow_unverified:
+        return not_ready(USAGE, unverified_message(program))
+    missing = route_missing(link.route)
+    if missing:
+        return not_ready(FAILED, f"{describe_route(link.route, a.image)} needs "
+                                 f"{', '.join(missing)}, not found on this machine")
+    print("ready: yes")
+    return SOLVED
+
+
 def image_present(image: str) -> bool:
     cmd = docker_command() + ["image", "inspect", "--format", "{{.Id}}", image]
     try:
@@ -336,26 +558,42 @@ def image_present(image: str) -> bool:
 
 
 def cmd_setup(a) -> int:
-    """Link Response-2000's program folder (once), then make sure the image is here."""
-    if a.response is not None:
-        try:
-            program = read_program(a.response)
-        except (ResponseError, OSError) as e:
-            raise UsageError(str(e))
-        if not program.verified and not a.allow_unverified:
-            raise UsageError(unverified_message(program))
+    """Link Response-2000's program folder (once) and set the route; then, for Docker, make
+    sure the image is here."""
+    if a.response is not None or a.route is not None:
         try:
             settings = config.load()
         except ValueError:
             settings = {}            # a damaged settings file is replaced
-        settings["response"] = str(program.folder.resolve())
-        settings["allow_unverified"] = bool(a.allow_unverified)
+        if a.response is not None:
+            try:
+                program = read_program(a.response)
+            except (ResponseError, OSError) as e:
+                raise UsageError(str(e))
+            if not program.verified and not a.allow_unverified:
+                raise UsageError(unverified_message(program))
+            settings["response"] = str(program.folder.resolve())
+            settings["allow_unverified"] = bool(a.allow_unverified)
+        elif a.allow_unverified:
+            raise UsageError("--allow-unverified goes with --response FOLDER")
+        if a.route is not None:
+            settings["route"] = a.route
         path = config.save(settings)
-        print(f"r2x: linked Response-2000 in {path}")
+        print(f"r2x: linked Response-2000 in {path}" if a.response is not None else
+              f"r2x: route set in {path}")
     elif a.allow_unverified:
         raise UsageError("--allow-unverified goes with --response FOLDER")
-    if not describe_link():
+    link = describe_link()
+    if link is None:
         return USAGE
+    if link.route == config.WINE:
+        missing = route_missing(config.WINE)
+        if missing:
+            print(f"r2x: Wine on this machine needs {', '.join(missing)}, not found",
+                  file=sys.stderr)
+            return FAILED
+        print("runs Response by: Wine on this machine (no image needed)")
+        return SOLVED
     if image_present(a.image):
         print(f"image {a.image}: here")
         return SOLVED
@@ -540,7 +778,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_solve)
 
     setup = sub.add_parser("setup", help="link your Response-2000 and get the image (once)",
-                           usage="r2x setup [--response FOLDER] [--allow-unverified]",
+                           usage="r2x setup [--response FOLDER] [--allow-unverified] "
+                                 "[--route {docker,wine}]",
                            description="Link your own copy of Response-2000 (its program "
                                        "folder, the one with r2k.exe) and pull the image if it "
                                        "is not here. With no options: check both.")
@@ -549,10 +788,21 @@ def build_parser() -> argparse.ArgumentParser:
     setup.add_argument("--allow-unverified", action="store_true",
                        help="link it even if r2k.exe is not a build r2x has been checked "
                             "against; every record says so")
+    setup.add_argument("--route", choices=config.ROUTES,
+                       help="how Response is run: docker (r2x's image; the default) or wine "
+                            "(Wine on this machine, which needs no image). Where "
+                            "$R2X_RESPONSE_DIR names Response's folder, it is wine")
     setup.set_defaults(func=cmd_setup)
 
-    health = sub.add_parser("health", help="show the linked Response-2000 and the image's "
-                                           "r2x and Wine versions")
+    health = sub.add_parser("health", help="show the linked Response-2000 and the worker's "
+                                           "r2x and Wine versions",
+                            description="Show the linked Response-2000, the route Response is "
+                                        "run by, and the worker's r2x and Wine versions.")
+    health.add_argument("--quick", action="store_true",
+                        help="only say whether r2x is ready to solve and by which route: "
+                             "nothing is run and no image is pulled. Exit status 0 ready, "
+                             "2 not linked to a usable Response-2000, 1 the route's programs "
+                             "are missing")
     health.set_defaults(func=cmd_health)
     return p
 
@@ -560,16 +810,28 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     a = build_parser().parse_args(join_pair_values(argv))
-    try:
-        return a.func(a)
-    except UsageError as e:
-        print(f"r2x: {e}", file=sys.stderr)
-        return USAGE
-    except KeyboardInterrupt:
-        # Ctrl+C: no traceback. A record is written under a temporary name until it is
-        # complete, so nothing is left half done.
-        print("\nr2x: stopped (Ctrl+C)", file=sys.stderr)
-        return FAILED
+    _stopping.clear()
+    # An interrupt (Ctrl+C, SIGTERM, SIGHUP): no traceback, and no worker left behind. Each
+    # worker shuts its Response, Wine and Xvfb down; a record is written under a temporary name
+    # until it is complete, so nothing is left half done. The status is a failure's.
+    with quiet_stop() as stop:
+        try:
+            return a.func(a)
+        except UsageError as e:
+            print(f"r2x: {e}", file=sys.stderr)
+            return USAGE
+        except KeyboardInterrupt:
+            return stopped()
+        except Exception:
+            if stop.stopped:
+                return stopped()
+            raise
+
+
+def stopped() -> int:
+    stop_workers()
+    print("r2x: stopped", file=sys.stderr)
+    return FAILED
 
 
 if __name__ == "__main__":

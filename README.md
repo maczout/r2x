@@ -19,11 +19,15 @@ N–V interaction, and not full-member analysis.
 1. WSL 2 with Ubuntu 24.04, and Docker Engine inside it: `sudo apt-get install docker.io
    docker-buildx`, then `sudo usermod -aG docker $USER` and reopen Ubuntu.
 2. Python 3.10+ in Windows, then r2x:
-   `py -m pip install https://github.com/maczout/r2x/archive/refs/tags/v0.5.0.zip`
+   `py -m pip install https://github.com/maczout/r2x/archive/refs/tags/v0.9.1.zip`
 3. Response-2000 from [hadrianworks.com](https://www.hadrianworks.com/), installed as usual.
 4. Link it and get the image (about 1.3 GB, once):
    `r2x setup --response "C:\path\to\Response"` (its program folder, with `r2k.exe`).
 5. `r2x health` shows the linked Response and the image's versions.
+
+On Linux, r2x also runs Response under Wine directly, without Docker: set `R2X_RESPONSE_DIR` to
+Response's folder, or `r2x setup --response FOLDER --route wine` (the user guide, *Without
+Docker*). `r2x health --quick` says whether r2x is ready and by which route, and runs nothing.
 
 ```
 PS> r2x solve .\Newbeam.r2t --report

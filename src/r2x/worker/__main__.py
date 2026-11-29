@@ -6,6 +6,9 @@ File > New gives.
 
 Needs Wine, Xvfb and mingw-w64 (see docs/internals.md). Progress goes to stderr in the fixed
 form of r2x.progress. Exit status: 0 solved, 1 failed, 2 usage error, 3 out of scope.
+
+An interrupt (Ctrl+C, SIGTERM, SIGHUP) stops the run: Response, Wine and Xvfb are shut down, no
+record is written, the last line on stderr is "r2x: failed: stopped" and the status is 1.
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ from pathlib import Path
 from r2x.progress import FAILED, OUT_OF_SCOPE, SOLVED, USAGE, Event
 from r2x.settings import FACTORS, UNITS, Settings, parse_loads, parse_more_detail
 from r2x.stages import StageError, parse_stages
+from r2x.stop import quiet_stop
 from r2x.views import ViewError, parse_views
 from r2x.worker.runner import run_job
 from r2x.worker.session import OutOfScope, R2xError
@@ -84,21 +88,38 @@ def main(argv: list[str] | None = None) -> int:
         p.error(str(e))
 
     t0 = time.monotonic()
-    try:
-        run_job(a.input, a.record, a.response_dir, Path(a.prefix), a.display, stages=stages,
-                settings=settings, on_event=report, report=a.report, views=views,
-                more_detail=more_detail)
-    except OutOfScope as e:
-        report(Event("out-of-scope", str(e)))
-        return OUT_OF_SCOPE
-    except StageError as e:
-        report(Event("usage", str(e)))
-        return USAGE
-    except R2xError as e:
-        report(Event("failed", str(e)))
-        return FAILED
+    with quiet_stop() as stop:
+        try:
+            run_job(a.input, a.record, a.response_dir, Path(a.prefix), a.display, stages=stages,
+                    settings=settings, on_event=report, report=a.report, views=views,
+                    more_detail=more_detail)
+        except KeyboardInterrupt:
+            return stopped()
+        except OutOfScope as e:
+            report(Event("out-of-scope", str(e)))
+            return OUT_OF_SCOPE
+        except StageError as e:
+            report(Event("usage", str(e)))
+            return USAGE
+        except Exception as e:
+            if stop.stopped:          # the clean-up after a stop tripped over what it stopped
+                return stopped()
+            if not isinstance(e, R2xError):
+                raise
+            report(Event("failed", str(e)))
+            return FAILED
     report(Event("wrote", str(a.record), seconds=time.monotonic() - t0))
     return SOLVED
+
+
+STOPPED = "stopped"      # the reason given when an interrupt ended the run
+
+
+def stopped() -> int:
+    """An interrupt (Ctrl+C, SIGTERM) ended the run: Response, Wine and Xvfb are gone by now,
+    no record was written, and the status is a failure's."""
+    report(Event("failed", STOPPED))
+    return FAILED
 
 
 if __name__ == "__main__":

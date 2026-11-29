@@ -774,6 +774,7 @@ def main(argv: list[str]) -> int:
     from r2x.catalogue import CatalogueError, parse_step
     from r2x.progress import FAILED, SOLVED, USAGE
     from r2x.settings import FACTORS, UNITS
+    from r2x.stop import quiet_stop
 
     p = argparse.ArgumentParser(prog="python -m r2x.worker define",
                                 description="One define step through Response's own dialog.")
@@ -798,24 +799,32 @@ def main(argv: list[str]) -> int:
     if a.screen is not None:
         if a.input is None:
             p.error("--screen needs --input")
+        job = lambda: run_file(a.input, a.out, a.response_dir, a.prefix, a.report, a.screen,
+                               a.display, on_event=report)
+    else:
         try:
-            run_file(a.input, a.out, a.response_dir, a.prefix, a.report, a.screen, a.display,
-                     on_event=report)
-        except R2xError as e:
+            step = parse_step(a.words)
+        except CatalogueError as e:
+            report(Event("usage", str(e)))
+            return USAGE
+        if a.out is None:
+            p.error("--out is required")
+        job = lambda: run_define(step, a.input, a.out, a.response_dir, a.prefix, a.report,
+                                 a.date, Settings(a.units, a.factors), a.display,
+                                 on_event=report)
+    # An interrupt stops the step as it stops a solve (r2x.worker.__main__): nothing is saved.
+    with quiet_stop() as stop:
+        try:
+            job()
+        except KeyboardInterrupt:
+            report(Event("failed", "stopped"))
+            return FAILED
+        except Exception as e:
+            if stop.stopped:
+                report(Event("failed", "stopped"))
+                return FAILED
+            if not isinstance(e, R2xError):
+                raise
             report(Event("failed", str(e)))
             return FAILED
-        return SOLVED
-    try:
-        step = parse_step(a.words)
-    except CatalogueError as e:
-        report(Event("usage", str(e)))
-        return USAGE
-    if a.out is None:
-        p.error("--out is required")
-    try:
-        run_define(step, a.input, a.out, a.response_dir, a.prefix, a.report, a.date,
-                   Settings(a.units, a.factors), a.display, on_event=report)
-    except R2xError as e:
-        report(Event("failed", str(e)))
-        return FAILED
     return SOLVED

@@ -2,7 +2,11 @@
 
 On a terminal: one status line with a spinner, redrawn in place, and a permanent line per input
 as it finishes. Otherwise (a log file, a pipe): the permanent lines only. With --quiet: errors
-only. stdout is never touched, so --stdout can carry the record. Standard library only.
+only. stdout is never touched, so --stdout can carry the record.
+
+With echo (solve --stdout, stderr not a terminal): the worker's progress lines as well, in the
+worker's own form (r2x/progress.py: `r2x: stage 12 (13/60)`), for the program that runs r2x.
+Standard library only.
 """
 
 from __future__ import annotations
@@ -31,10 +35,11 @@ class Job:
 
 
 class Display:
-    def __init__(self, stream: TextIO, live: bool, quiet: bool = False):
+    def __init__(self, stream: TextIO, live: bool, quiet: bool = False, echo: bool = False):
         self.stream = stream
         self.quiet = quiet
         self.live = live and not quiet
+        self.echo = echo and not quiet and not self.live
         self.lock = threading.Lock()
         self.jobs: list[Job] = []
         self._drawn = 0          # width of the status line on screen
@@ -75,6 +80,8 @@ class Display:
 
     def event(self, job: Job, e: Event):
         with self.lock:
+            if self.echo:
+                self._print(e.line())
             if e.kind == "solving":
                 job.state = "solving" if e.count is None else e.line().removeprefix(PREFIX)
             elif e.kind == "refining":
@@ -86,7 +93,7 @@ class Display:
                 job.state = f"stage {e.stage} ({e.done}/{e.total})"
             elif e.kind == "note":
                 job.notes.append(e.text)
-                if not self.quiet:
+                if not self.quiet and not self.echo:
                     self._print(f"[{job.name}] note: {e.text}")
             self._draw()
 

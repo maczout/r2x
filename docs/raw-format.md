@@ -62,7 +62,7 @@ end                                          end of record
 | Key | Example | Meaning |
 |---|---|---|
 | `r2x-version` | `0.3.0` | r2x version that wrote the record |
-| `disclaimer` | `r2x is unofficial automation of Response-2000, …` | r2x's disclaimer (`src/r2x/notice.py`); from r2x 0.5.0 |
+| `disclaimer` | `r2x is unofficial automation of Response-2000, …` | r2x's disclaimer (`src/r2x/notice.py`); from r2x 0.5.0 (never released: 0.9.1 is its release) |
 | `response-exe-sha256` | `bbf4bc59…` | SHA-256 of `r2k.exe` |
 | `response-files-sha256` | `b2b38803…` | one hash for the files Response reads in the linked program folder (`docs/internals.md`, *Response's program folder*); from r2x 0.5.0 |
 | `response-verified` | `yes` | `yes` if `r2k.exe` is a build r2x has been checked against on Windows, `no` if it ran with `--allow-unverified`; from r2x 0.5.0 |

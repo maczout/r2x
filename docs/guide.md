@@ -43,7 +43,7 @@ report.
 2. **Python 3.10 or later** in Windows, then r2x (standard library only, no other packages):
 
    ```powershell
-   py -m pip install https://github.com/maczout/r2x/archive/refs/tags/v0.5.0.zip
+   py -m pip install https://github.com/maczout/r2x/archive/refs/tags/v0.9.1.zip
    ```
 
 3. **Response-2000**, from its author's site, [hadrianworks.com](https://www.hadrianworks.com/),
@@ -68,6 +68,25 @@ letter (`C:\...`), which WSL can see; network paths are not supported.
 
 Docker, Python 3.10+, the same `pip install`, and `r2x setup --response /path/to/Response`;
 r2x calls `docker` directly.
+
+### Without Docker: Wine on this machine
+
+On Linux (or in WSL) r2x can run Response under Wine directly, with no image. It needs Wine,
+Xvfb and mingw-w64 installed (`docs/internals.md`, *Running without Docker*), and one of:
+
+- `R2X_RESPONSE_DIR` set to Response's program folder, for this shell or this run; or
+- `r2x setup --response /path/to/Response --route wine`, once.
+
+Every command then works the same: `r2x solve`, `r2x setup` (which pulls no image) and `r2x
+health`. Several inputs are solved one at a time by this route, whatever `--parallel` says,
+since they share one Wine prefix. `r2x setup --route docker` goes back to the image.
+
+### Is it ready?
+
+`r2x health --quick` says whether r2x can solve here and by which route, without running
+anything or pulling an image: `ready: yes` and exit status 0, or `ready: no` with the reason
+(status 2: not linked to a usable Response-2000; status 1: the route's programs are missing).
+By the Docker route it does not say whether the image is here; `r2x health` runs it.
 
 ### Updating
 
@@ -196,6 +215,13 @@ Wine; the engineer who uses them is responsible for that use.
   solves anything (a usage error).
 - **Exit status** with several inputs is the most serious outcome: failed, then usage error.
   Status 3 is reserved; nothing returns it.
+- **Stopping** a solve (Ctrl+C, or SIGTERM from a program that runs r2x) ends it quietly:
+  Response, Wine and Xvfb are shut down, no record is written, r2x says `r2x: stopped` and the
+  status is 1.
+- **`--stdout` for programs.** The record goes to standard output, byte for byte. With stderr
+  not a terminal, the progress lines come through as the worker writes them (`r2x: solving: 12
+  stages`, `r2x: stage 12 (13/60)`; `docs/internals.md`, *How a solve works*), then the usual
+  closing line.
 
 ## Defining a section
 

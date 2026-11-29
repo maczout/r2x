@@ -33,12 +33,22 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def ensure_helper(cache: Path) -> Path:
-    """Path to helper.exe: $R2X_HELPER if set, otherwise built from helper.c into cache."""
+def default_cache() -> Path:
+    return Path.home() / ".cache" / "r2x"
+
+
+def helper_path(cache: Path) -> Path:
+    """Where helper.exe is, or will be once built: $R2X_HELPER if set, otherwise in cache,
+    named for helper.c's contents."""
     if os.environ.get("R2X_HELPER"):
         return Path(os.environ["R2X_HELPER"])
-    exe = cache / f"helper-{sha256(HELPER_SOURCE)[:12]}.exe"
-    if not exe.exists():
+    return cache / f"helper-{sha256(HELPER_SOURCE)[:12]}.exe"
+
+
+def ensure_helper(cache: Path) -> Path:
+    """Path to helper.exe: $R2X_HELPER if set, otherwise built from helper.c into cache."""
+    exe = helper_path(cache)
+    if not os.environ.get("R2X_HELPER") and not exe.exists():
         cache.mkdir(parents=True, exist_ok=True)
         # A name of its own per process: parallel jobs may build it at the same time.
         tmp = exe.with_name(f".{exe.stem}.{uuid.uuid4().hex}.tmp")
@@ -63,8 +73,12 @@ def start_xvfb(first: int = 99, tries: int = 20) -> tuple[subprocess.Popen, str]
                                  "1920x1080x24", "-nolisten", "tcp"], pass_fds=(w,),
                                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         os.close(w)
-        with os.fdopen(r) as f:
-            ready = f.readline().strip()
+        try:
+            with os.fdopen(r) as f:
+                ready = f.readline().strip()
+        except BaseException:     # stopped while Xvfb was starting: do not leave it behind
+            proc.kill()
+            raise
         if ready:
             proc.stderr.close()
             return proc, f":{n}"
@@ -110,7 +124,7 @@ def start_response(input_file: Path | None, response_dir: Path, prefix: Path,
     """
     response_dir = Path(response_dir)
     program = check_program(response_dir)
-    cache = cache or Path.home() / ".cache" / "r2x"
+    cache = cache or default_cache()
     helper_exe = ensure_helper(cache)
 
     with ExitStack() as stack:
@@ -120,9 +134,11 @@ def start_response(input_file: Path | None, response_dir: Path, prefix: Path,
         else:
             xvfb, env["DISPLAY"] = start_xvfb()
             stack.callback(lambda: (xvfb.terminate(), xvfb.wait(10)))
-        prepare_prefix(prefix, env, on_event)
+        # Registered before the prefix is touched, so that a run stopped while Wine makes its
+        # prefix leaves no Wine process behind either.
         stack.callback(lambda: subprocess.run(["wineserver", "-k"], env=env,
                                               stderr=subprocess.DEVNULL))
+        prepare_prefix(prefix, env, on_event)
 
         # Each job gets its own copy of the program (Response writes Response.ini there): only
         # the files Response reads, so a linked folder's Response.ini and sections stay out.
