@@ -315,11 +315,11 @@ def end_worker(proc: subprocess.Popen) -> None:
 def run_worker(cmd: list[str], env: dict[str, str] | None, record: Path, image: str,
                display: Display, job: Job, report: Path | None = None) -> tuple[int, str]:
     """Solve one input with its own worker; return its exit status and, if it failed, why."""
-    if _stopping.is_set():
-        return FAILED, STOPPED
     display.start(job)
     try:
-        with _running_lock:
+        with _running_lock:         # with stop_workers: a worker is started and listed, or not
+            if _stopping.is_set():
+                return FAILED, STOPPED
             proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                     stderr=subprocess.PIPE, text=True, encoding="utf-8",
                                     errors="replace", env=env)
@@ -415,7 +415,7 @@ def cmd_solve(a) -> int:
                                      a.image, reports[k], a.views, a.more_detail)
             status, reason = run_worker(cmd, env, records[k], a.image, display, jobs[k],
                                         reports[k])
-            if reason != STOPPED:
+            if not _stopping.is_set():      # a stop is said once, not once per input
                 where = str(records[k]) + (f", {reports[k].name}" if reports[k] else "")
                 display.finish(jobs[k], status, reason, where)
             return status
@@ -443,7 +443,7 @@ def solve_to_stdout(inp: Path | None, a, live: bool, link: Linked) -> int:
             cmd, env = solve_command(link, inp, record, a.stage, settings_from(a), a.image,
                                      views=a.views, more_detail=a.more_detail)
             status, reason = run_worker(cmd, env, record, a.image, display, job)
-            if reason != STOPPED:
+            if not _stopping.is_set():
                 display.finish(job, status, reason, "stdout")
         if status == SOLVED:
             # The binary buffer, so that Windows cannot rewrite the record's line endings.
