@@ -7,7 +7,8 @@ current. The Wine spike that came before 0.1.0 is in `docs/wine-spike.md`.
 
 Versions: 0.1.0 (2026-10-25) the command line; 0.2.0 (2026-10-26) all detail views; 0.3.0
 (2026-10-27) shear and More Detail; 0.4.0 (2026-11-07) defining a section and the session;
-0.5.0 (2026-11-07) linking the user's own Response, and what came before setting r2x down.
+0.5.0 (2026-11-07) linking the user's own Response, and what came before setting r2x down
+(never released); 0.9.1 (2026-11-29) the kernel r2 pins, which is 0.5.0's release.
 
 
 ## The command line (0.1.0)
@@ -615,3 +616,53 @@ through a clone. Users link their own copy of Response; r2x does not bundle it.
   fetched beforehand: `r2x setup`, `r2x health`, a solve (Newbeam's 23 reference exports at
   the peak, byte for byte, 7.3 s) and a define step, through the real command line and
   docker. The Framework's build is the one released.
+
+## The kernel r2 pins (0.9.1)
+
+**The owner's brief, 2026-11-29** (`docs/briefs/0.9.1.md`): r2x becomes one of r2's two
+kernels, the reference r2c is measured against. It is trimmed to what r2 and r2's tests use,
+gives r2 one way to solve and one way to ask whether it is ready, with or without Docker, and
+its raw output stays exactly what it was. 0.5.0, parked and never released, is released as
+0.9.1; the number follows r2c's and r2's.
+
+**Dropped**, each in a commit of its own that lists what went:
+
+- **The server** (`python -m r2x.server`, the HTTP API and its job queue). Nothing called it.
+- **The interactive session** (`r2x` with no command: the `r2x>` prompt, `open`, `undo`,
+  `report`, `help`). r2 has its own. With it went the `session.txt` scripts of the define
+  cases and `check.ps1`, which ran them on Windows; the cases are now run by field key from
+  `cases.json`, which is how they were written in the first place.
+- **`r2x define`, the command, and its prompting** (questions at a terminal, frame headings,
+  numbered choices, `<`). The question before `solve` replaces results went with the prompter:
+  existing results now need `--overwrite`, as they always did with no terminal.
+- **Kept:** `solve`, `setup`, `health`; the worker; the worker's define step with its
+  JSON-lines questions (`python -m r2x.worker define`), which r2's tools make Response's own
+  reference files with; the screenshot report.
+
+**Built:**
+
+- **Two routes, one command.** `r2x solve`, `setup` and `health` run the worker in the image,
+  or under Wine on the machine itself where `R2X_RESPONSE_DIR` names Response's folder or the
+  settings say `route: wine`. Until now only the worker ran without Docker, and r2 carried
+  both invocations. The Wine route runs the worker as a process of its own rather than in the
+  command line's, so that there is one code path and one way to stop it.
+- **`r2x health --quick`**: ready or not, and by which route, with an exit status and with
+  nothing run. r2 had been reading r2x's settings file itself.
+- **An interrupt ends quietly.** SIGTERM is how a program stops another, and it used to end
+  Python at once: no traceback, but Wine and Xvfb left running (r2's note had measured Ctrl+C
+  at a terminal, where the signal reaches Wine as well). Now SIGINT, SIGTERM and SIGHUP all
+  unwind the worker, which shuts Response, Wine and Xvfb down.
+- **Progress through `--stdout`.** With stderr not a terminal, `r2x solve --stdout` passes the
+  worker's progress lines on. r2 showed them when it ran the worker itself, and would have
+  lost them with the single call.
+
+**Found:**
+
+- **Two things solving in one Wine prefix break each other.** Each job ends with `wineserver
+  -k`, which ends every Wine process of the prefix, the other job's Response included: "helper
+  exited", timeouts. Seen on 2026-11-29, when another session ran r2x in the default prefix
+  while the tests ran there: 21 of the Wine tests failed at `park` itself, and none in a
+  prefix of their own. `docs/internals.md` now says so, for the tests and for the Wine route.
+- **Response does not repeat every case** (already in r2c's notes: "a few shear cases give
+  another number of stages on another run"). The convergence test recaptured r2c's 182
+  development captures; what it found is in `docs/status.md`.
