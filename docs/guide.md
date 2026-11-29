@@ -6,20 +6,19 @@ For structural engineers using r2x. How it works inside, the tests and releasing
 ## What r2x is, and isn't
 
 r2x runs **your own copy of Response-2000** (Bentz and Collins' sectional analysis program for
-reinforced and prestressed concrete) without its window, from the command line. It does two
-things:
+reinforced and prestressed concrete) without its window, from the command line. It **solves a
+section** and keeps everything Response exports: both control charts at every load stage, and
+every chart with a data export in four detail views (General, Cracking, Reinforcement and No
+Shear), at the stages you ask for. The data is Response's own Copy Chart Data text, byte for
+byte, in one file per section: the **record**. With `--report`, a page of Response's own
+screens goes beside it.
 
-- **Solve a section** and keep everything Response exports: both control charts at every load
-  stage, and every chart with a data export in four detail views (General, Cracking,
-  Reinforcement and No Shear), at the stages you ask for. The data is Response's own Copy Chart
-  Data text, byte for byte, in one file per section: the **record**.
-- **Define a section** question by question, through Response's own dialogs, with Response
-  saving the file. A **report** beside the file shows Response's input screen after every step,
-  so you can see the section as you build it.
+Since 0.9.1 r2x is also one of the two kernels of r2, which runs it as it is described here and
+adds the things r2x leaves out: defining a section, and a results page.
 
-Response does the work. r2x never edits your input file, never computes or adjusts a result,
-and passes Response's own questions and messages on in its words. It runs Response under Wine
-(a compatibility layer for running Windows programs on Linux) in a Linux container.
+Response does the work. r2x never edits your input file and never computes or adjusts a
+result. It runs Response under Wine (a compatibility layer for running Windows programs on
+Linux), in a Linux container or on a Linux machine itself.
 
 **Scope:** the sectional response (Solve > Sectional Response) to axial load, moment and shear,
 optionally refined with Solve > More Detail. **Not:** M–N, M–V or N–V interaction, full member
@@ -295,6 +294,10 @@ differ from Response on Windows, and what is being checked next.
 - **"not a build of Response-2000 that r2x has been checked against"**: your `r2k.exe` is
   another version. See *Your copy of Response-2000*.
 - **"no image ... here"**: run `r2x setup`, which pulls it.
+- **Which route, and is it ready?** `r2x health --quick`.
+- **"helper exited", or timeouts, under Wine on this machine**: something else is running r2x
+  in the same Wine prefix. One solve at a time in a prefix; give the other its own
+  `R2X_WINEPREFIX`.
 - **`--stdout` into another program in Windows PowerShell 5.1** can re-encode the record and
   break it. Write a file, or use PowerShell 7.4 or later.
 - **Docker in another WSL distribution**: set `R2X_WSL_DISTRO`. To run docker some other way
