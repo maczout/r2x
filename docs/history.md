@@ -665,4 +665,6 @@ its raw output stays exactly what it was. 0.5.0, parked and never released, is r
   prefix of their own. `docs/internals.md` now says so, for the tests and for the Wine route.
 - **Response does not repeat every case** (already in r2c's notes: "a few shear cases give
   another number of stages on another run"). The convergence test recaptured r2c's 182
-  development captures; what it found is in `docs/status.md`.
+  development captures: 176 the same bytes, and six that the worker at `park` does not repeat
+  either, five of them with shear in the increment (`docs/status.md`, as it stood on
+  2026-11-29). `igirder-mv` comes out with 15 stages or with 25, from one run to the next.

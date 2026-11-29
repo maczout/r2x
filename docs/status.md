@@ -7,6 +7,8 @@ Updated 2026-11-29.
 
 ## Where it stands
 
+- **Stopped to ask the owner** about six of the 182 recaptured records (*The convergence
+  test*, below).
 - **Built and committed:** the three removals, the two routes, `r2x health --quick`, the quiet
   interrupt, version 0.9.1, the documents.
 - **Tests:** the full run passes under Wine: 305 passed, 7 skipped (2026-11-29, this machine,
@@ -20,9 +22,50 @@ Updated 2026-11-29.
 
 ## The convergence test
 
-<!-- convergence:begin -->
-In progress: see the end of this section once the re-run of r2c's archive has finished.
-<!-- convergence:end -->
+Run 2026-11-29 on this machine, with the worker of commit `ad41ffc` (the worker's code has not
+changed since). Compared with `python tools/unchanged.py compare BEFORE AFTER`: the same
+bytes, apart from the `r2x-version` line.
+
+**1. r2x's reference cases: unchanged.** 18 solves with every stage and every view (the cases
+of `tests/reference`, by `saved.r2t` and by options, and Response's Marshall, Cm4 and dm-n1n),
+by the worker at `park` and by 0.9.1: 18 of 18 records the same bytes.
+
+**2. r2c's archive: 176 of 182 unchanged; 6 differ, and the owner is asked.** Recaptured with
+r2c's `tools/capture.py`, one at a time, in 3 h 55 min (`/home/maczo/archive-k2`, beside the
+archive it is compared with, `/home/maczo/archive`). 177 match r2c's fixtures.
+
+The six were then repeated with the worker at `park` (twice) and with 0.9.1 (until it gave the
+archive's bytes, six tries at most). None of them is repeated by the old worker either:
+
+| Case | Archive | The re-run | `park`, twice | 0.9.1, repeated |
+|---|---|---|---|---|
+| `igirder-mv` | 15 stages | 25 stages | the archive's bytes; 25 stages | 25 stages; **the archive's bytes** |
+| `igirder-fc45-m2v` | 43 stages | 42 stages | the archive's bytes; 43 stages, other bytes | **the archive's bytes** at the first |
+| `newbeam-st150-m15v` | 68 stages | 61 stages | the archive's bytes, twice | **the archive's bytes** at the first |
+| `cm4-m3v` | 136 stages | 132 stages | 104; 136, other bytes | 122, 136, 138, 136, 118, 117: never the archive's |
+| `newbeam-mv-md2` | 130 stages | 130, other bytes | 130, other bytes, each its own | 130, six times, each its own |
+| `newbeam-cmod1-n500-m` | 55 stages | one byte less in one section (`stage/0/shear_stress`) | the re-run's bytes, twice | the re-run's bytes, six times |
+
+- **Five have shear in the increment**, and Response does not repeat them run to run, under
+  either worker: another number of stages, or other steps near the peak. r2c's notes already
+  say so ("a few shear cases give another number of stages on another run"). For three of them
+  0.9.1 gave the archive's bytes on a repeat. For `cm4-m3v` and `newbeam-mv-md2` no run of
+  either worker gave the same record twice.
+- **`newbeam-cmod1-n500-m`** differs from the archive by one character in one export, and
+  `park` gives today exactly what 0.9.1 gives: the difference is between then and now, not
+  between the workers. Not looked into further.
+- The worker's capturing code is as it was: since `park`, `export.py`, `session.py`,
+  `dialogs.py`, `identify.py`, `prefix.py` and `helper.c` are untouched, and `runner.py`,
+  `__main__.py` and `define.py` changed only in how a run is stopped and cleaned up.
+- The repeats, case by case: `/home/maczo/archive-k2/repeats-of-differing-cases.txt`.
+
+**The brief says to stop and ask when any record differs.** So: are these six accepted as
+Response's own variation, or is something more wanted (more repeats of `cm4-m3v` and
+`newbeam-mv-md2`, or a look at the one character in `newbeam-cmod1-n500-m`)?
+
+**3. r2's calls by both routes.** Tests cover each (`docs/internals.md`, *Tests*) and the full
+run passes. By Wine: for real. By Docker: with the stand-in only (above).
+
 
 ## What r2 can drop, and what it should know
 
