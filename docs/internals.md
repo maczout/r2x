@@ -181,7 +181,7 @@ sudo dpkg --add-architecture i386 && sudo apt-get update
 sudo apt-get install -y wine wine32:i386 wine64 fonts-wine fonts-liberation xvfb mingw-w64 \
     python3-venv
 python3 -m venv ~/.venvs/r2x && . ~/.venvs/r2x/bin/activate
-pip install -e '.[dev,server]'     # server: the image's packages, fontTools among them
+pip install -e '.[dev,worker]'     # worker: the image's packages (fontTools)
 ```
 
 With Response's program folder in `./Response`:
@@ -245,11 +245,3 @@ On the Framework, from the repo in WSL (Docker is in WSL Ubuntu, not Windows):
 
 `docker save ghcr.io/maczout/r2x:VERSION | gzip > r2x-VERSION.tar.gz` keeps a copy offline.
 For a local build under another name, set `R2X_IMAGE` to it.
-
-## Server (optional, not used by the command line)
-
-`python -m r2x.server` (settings in `src/r2x/server/__main__.py`) runs a FastAPI app with a
-token, a job queue and `R2X_WORKERS` workers, each with its own display and prefix copy. It
-reads Response from `R2X_RESPONSE_DIR`, so mount the folder there:
-`docker run -d -p 8000:8000 -v FOLDER:/opt/response:ro -e R2X_TOKEN=... IMAGE python -m
-r2x.server`. `tests/test_server.py` covers the API with a stand-in for Response.
