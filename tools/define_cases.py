@@ -1,12 +1,9 @@
-"""python tools/define_cases.py  — write the define reference cases' session.txt and README.md.
+"""python tools/define_cases.py  — write the define reference cases' README.md.
 
 From tests/reference/define/cases.json: each case is run once under Wine, answering by field
-key, to learn the questions in their order; then
-
-- session.txt is the r2x session that makes the case (one answer per line, Enter for the
-  questions left as Response shows them), which tests/test_define_cases_wine.py and
-  tests/reference/define/check.ps1 run;
-- README.md says how to make the same file by hand in Response-2000 on Windows (hand.r2t).
+key, to learn the questions in their order; then README.md says how to make the same file by
+hand in Response-2000 on Windows (hand.r2t). tests/test_define_cases_wine.py runs the cases
+from cases.json, the same way.
 
 Needs what the Wine tests need ($R2X_RESPONSE_DIR, wine, Xvfb, mingw-w64).
 """
@@ -120,12 +117,11 @@ def main() -> int:
         print(case["name"])
         folder = CASES / case["name"]
         folder.mkdir(exist_ok=True)
-        session, gui = [], []
+        gui = []
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / FILE
             if case["from"] == "newbeam":
                 shutil.copyfile(NEWBEAM, f)
-                session.append(f"open {FILE}")
                 gui.append(f"File > Open `..\\..\\newbeam\\input.r2t` (Newbeam).")
             else:
                 gui.append("Start Response-2000 with no file.")
@@ -136,14 +132,7 @@ def main() -> int:
                            a.prefix, date=DATE, asker=asker)
                 if asker.answers:
                     raise SystemExit(f"{case['name']}: never asked {sorted(asker.answers)}")
-                session.append(f"define {step['define']}")
-                if words[0] == "quick":
-                    session.append(FILE)                      # File name
-                session += [ans or "" for _, ans in asker.asked]
                 gui += gui_lines(words, asker.asked)
-        session.append("quit")
-        (folder / "session.txt").write_text("\n".join(session) + "\n", encoding="utf-8",
-                                            newline="\r\n")
         steps = numbered(gui + ["File > Save As `hand.r2t` in this folder."])
         readme = f"""# define case: {case['name']}
 
@@ -153,10 +142,9 @@ def main() -> int:
 
 {steps}
 
-**By r2x:** `..\\check.ps1` runs `session.txt` in an r2x session in this folder (it makes
-`{FILE}`{' from a copy of Newbeam' if case['from'] == 'newbeam' else ''}) and compares it with
+**By r2x:** `tests/test_define_cases_wine.py` gives the same answers by field key (`cases.json`)
+to r2x's worker under Wine (it makes `{FILE}`{' from a copy of Newbeam' if case['from'] == 'newbeam' else ''}) and compares it with
 `hand.r2t`, byte for byte{', but for the date' if case['from'] is None else ''}.
-`tests/test_define_cases_wine.py` does the same under Wine.
 
 Written by `tools/define_cases.py` from `cases.json`.
 """

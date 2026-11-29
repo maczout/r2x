@@ -1,7 +1,7 @@
 # r2x define: reference cases
 
-Eight sections, each made twice: by hand in Response-2000 on Windows (`hand.r2t`) and by an
-r2x session from the same answers (`session.txt`). They match when they are the same bytes (the
+Eight sections, each made twice: by hand in Response-2000 on Windows (`hand.r2t`) and by
+r2x's worker from the same answers (`cases.json`, by field key). They match when they are the same bytes (the
 three Quick Define cases but for the date, since Response dates a new section with the day it
 is made), or else when they are the same section with the longitudinal layers in another order
 and solve to the same record: Response keeps a new section's layers in the order it made them,
@@ -33,19 +33,16 @@ or another case covers how they set it: `materials`, `long-add`, `trans-modify`,
 | `long-modify` | a layer modified: its depth taken at the dialog's precision (63.90 to 64.00) |
 | `tendons-add` | Tendons: a layer of strands (a strand picked from the bar list) |
 
-## Checking on Windows
+## Checking
 
-1. In Response-2000, make each case's `hand.r2t` as its `README.md` says (Save As into the
-   case folder). Five are made; `general`, `section` and `tendons-add` remain.
-2. From this folder: `powershell -ExecutionPolicy Bypass -File check.ps1`. For each case with a
-   `hand.r2t` it runs `session.txt` in an r2x session (piped into `r2x`), which writes `r2x.r2t`
-   and its report `r2x.r2x.html` in the case folder, and prints `MATCH` or `DIFFERS`;
-   `fc.exe /n hand.r2t r2x.r2t` shows where. Where the files differ only in their layers'
-   order, it solves both (into `solved\`) and compares the records. The results are also in
-   `check-results.txt`, and each session's output in the case's `r2x-session.log`. r2x's files
-   are not committed.
-3. Commit the `hand.r2t` files: `tests/test_define_cases_wine.py` then compares them under
-   Wine on every test run.
+1. In Response-2000 on Windows, make each case's `hand.r2t` as its `README.md` says (Save As
+   into the case folder). Five are made; `general`, `section` and `tendons-add` remain.
+2. Commit the `hand.r2t` files: `tests/test_define_cases_wine.py` compares them under Wine on
+   every test run. Where the files differ only in their layers' order, it has Response open and
+   save both, solves both, and compares the files and the records (`compare.py`).
+
+Until 0.9.1 each case also had a `session.txt`, run in an r2x session on Windows by `check.ps1`.
+The session went in 0.9.1; r2 keeps its own copies of those scripts for its `r2 define`.
 
 `cases.json` holds each case's answers by field; `python tools/define_cases.py` writes the
-cases' `session.txt` and `README.md` from it (under Wine), so a changed case is changed there.
+cases' `README.md` from it (under Wine), so a changed case is changed there.

@@ -705,7 +705,7 @@ def run_define(step: Step, input_file: Path | None, out: Path, response_dir: Pat
         if pictures:
             pictures.mkdir()
         if settings.units or settings.factors:
-            settings_dialogs.apply(session, settings)   # a session's units, before Quick Define
+            settings_dialogs.apply(session, settings)   # units and factors, before Quick Define
         d = Driver(session, asker, job / "Response" / "rebar.dat", pictures)
         if dialog.kind == "wizard":
             outcome = quick(d, dialog, date)
@@ -736,7 +736,7 @@ def run_file(input_file: Path, out: Path | None, response_dir: Path, prefix: Pat
              report: Path | None, caption: str, display: str | None = None,
              asker: Asker | None = None, on_event: Callable[[Event], None] = lambda e: None):
     """No dialog: Response opens the file; with out, saves it there (File > Save As); and the
-    report is rewritten with its input screen. For open, save and undo in a session."""
+    report is rewritten with its input screen."""
     from r2x.worker.runner import start_response, write_files
 
     asker = asker or Asker()

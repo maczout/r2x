@@ -12,9 +12,8 @@ Quick Define: a circular column with hoops.
    - Step 4 of 4: Stirrup Type: Hoop; Spacing: 300 mm
 3. File > Save As `hand.r2t` in this folder.
 
-**By r2x:** `..\check.ps1` runs `session.txt` in an r2x session in this folder (it makes
-`r2x.r2t`) and compares it with
+**By r2x:** `tests/test_define_cases_wine.py` gives the same answers by field key (`cases.json`)
+to r2x's worker under Wine (it makes `r2x.r2t`) and compares it with
 `hand.r2t`, byte for byte, but for the date.
-`tests/test_define_cases_wine.py` does the same under Wine.
 
 Written by `tools/define_cases.py` from `cases.json`.

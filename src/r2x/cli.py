@@ -31,11 +31,11 @@ import textwrap
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PureWindowsPath
 
-from r2x import __version__, config, progress
+from r2x import __version__, catalogue, config, progress
 from r2x.ask import Question
 from r2x.catalogue import CatalogueError, parse_step
-from r2x.define import (SECTION_SUFFIXES, Prompter, record_for, report_for, run_step, set_line,
-                        today, worker_command)
+from r2x.define import (SECTION_SUFFIXES, Prompter, report_for, run_step, set_line, today,
+                        worker_command)
 from r2x.display import Display, Job
 from r2x.notice import DISCLAIMER
 from r2x.progress import FAILED, OUT_OF_SCOPE, SOLVED, USAGE
@@ -383,7 +383,7 @@ def cmd_setup(a) -> int:
     return SOLVED
 
 
-# -- define and the session ---------------------------------------------------------------------
+# -- define -------------------------------------------------------------------------------------
 def step_command(image: str):
     """The docker command for one define step (r2x.define.worker_command)."""
     return functools.partial(worker_command, docker_command(), image, docker_path,
@@ -434,48 +434,6 @@ def cmd_define(a) -> int:
     else:
         prompter.print(f"r2x: nothing changed; {file} is as it was")
     return SOLVED
-
-
-SESSION_SOLVE_ONLY = ("stdout", "out", "overwrite", "report")
-
-
-def session_solve(options: list[str], file: Path, image: str) -> int:
-    """solve at a session's prompt: r2x solve's options for the session's file. The record and
-    the report go beside it and are replaced."""
-    p = argparse.ArgumentParser(prog="solve", usage="solve [options]", add_help=False,
-                                formatter_class=HelpFormatter, allow_abbrev=False,
-                                description="Solve the session's file; the record and the "
-                                            "report go beside it.")
-    p.add_argument("-h", "--help", action="help", help=argparse.SUPPRESS)
-    add_solve_options(p)
-    try:
-        o = p.parse_args(join_pair_values(options))
-    except SystemExit as e:        # argparse has said why (or printed the help)
-        return USAGE if e.code else SOLVED
-    given = [f"--{k}" for k in SESSION_SOLVE_ONLY if getattr(o, k)]
-    if given or o.parallel != 1:
-        print(f"  {', '.join(given or ['--parallel'])}: not in a session (the record and the "
-              f"report always go beside the file)")
-        return USAGE
-    record, report = record_for(file), report_for(file)
-    try:
-        link = linked_mounts()
-    except UsageError as e:
-        print(f"  {e}")
-        return USAGE
-    with Display(sys.stderr, sys.stderr.isatty(), o.quiet) as display:
-        job = display.add(file.stem)
-        status, reason = run_container(file, record, o.stage, settings_from(o), image, display,
-                                       job, report, o.views, o.more_detail, link)
-        display.finish(job, status, reason, f"{record.name}, {report.name}")
-    return status
-
-
-def cmd_session(a) -> int:
-    from r2x.shell import Shell
-    shell = Shell(step_command(a.image), lambda options, file: session_solve(options, file,
-                                                                            a.image))
-    return shell.run()
 
 
 # -- arguments ----------------------------------------------------------------------------------
@@ -578,7 +536,7 @@ def join_pair_values(argv: list[str]) -> list[str]:
 
 
 def add_solve_options(s: argparse.ArgumentParser):
-    """r2x solve's options, for the solve command and for solve in a session."""
+    """r2x solve's options."""
     g = s.add_argument_group("Analysis")
     g.add_argument("--units", choices=UNITS, type=str.lower,
                    help="Units for loads and results.\n"
@@ -635,9 +593,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--version", action="version", version=f"r2x {__version__}")
     p.add_argument("--image", default=os.environ.get("R2X_IMAGE", DEFAULT_IMAGE),
                    help=f"container image (default: $R2X_IMAGE or {DEFAULT_IMAGE})")
-    sub = p.add_subparsers(dest="command", metavar="{solve,define,setup,health}",
-                           description="With no command: a session at the r2x> prompt "
-                                       "(define, solve, ...; help there).")
+    sub = p.add_subparsers(dest="command", metavar="{solve,define,setup,health}", required=True)
 
     s = sub.add_parser("solve", help="solve inputs and capture their exported data",
                        usage="r2x solve [INPUT ...] [options]", description=SOLVE_DESCRIPTION,
@@ -655,9 +611,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     d = sub.add_parser("define", help="set part of a section, question by question",
                        usage="r2x define NOUN [ACTION [NAME]] FILE",
-                       description=define_description(), formatter_class=HelpFormatter,
-                       epilog="r2x with no command starts a session, where the file is kept "
-                              "between steps and undo goes back one step.")
+                       description=define_description(), formatter_class=HelpFormatter)
     d.add_argument("words", nargs="+", metavar="WORD", help=argparse.SUPPRESS)
     d.set_defaults(func=cmd_define)
 
@@ -679,8 +633,16 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def define_help() -> str:
+    lines = ["define NOUN: set part of the section, question by question. Enter keeps the",
+             "value shown."]
+    for d in catalogue.DIALOGS:
+        lines.append(f"  {d.noun + (' add|modify|delete [NAME]' if d.kind == 'list' else ''):<34}"
+                     f"{d.summary}")
+    return "\n".join(lines)
+
+
 def define_description() -> str:
-    from r2x.shell import define_help
     return ("Set part of the section in FILE, question by question. The file is saved, and\n"
             "its report beside it (NAME.r2x.html) is rewritten and reloads itself in the\n"
             "browser.\n\n"
@@ -690,8 +652,6 @@ def define_description() -> str:
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     a = build_parser().parse_args(join_pair_values(argv))
-    if a.command is None:
-        a.func = cmd_session
     try:
         return a.func(a)
     except UsageError as e:

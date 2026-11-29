@@ -11,7 +11,7 @@ r2x (Windows)  ──wsl docker run──▶  container: Xvfb + Wine + helper.ex
                                      └── /opt/response: the user's Response-2000, read-only
 ```
 
-- **The command line** (`src/r2x/cli.py`, `define.py`, `shell.py`, `config.py`): standard
+- **The command line** (`src/r2x/cli.py`, `define.py`, `config.py`): standard
   library only. It links the user's Response folder (`r2x setup`), builds one `docker run` per
   input or define step, shows progress and asks the questions. On Windows it runs docker in WSL
   (`wsl --exec docker`) and maps paths to `/mnt/c/...`.
@@ -154,12 +154,11 @@ the user's machine; the worker's runs in the image, so changing it means rebuild
 
 | Text | Where | Runs in |
 |---|---|---|
-| The disclaimer (short form) | `src/r2x/notice.py` | both: help, `health`, banner (client); record header, report footer (image) |
+| The disclaimer (short form) | `src/r2x/notice.py` | both: help, `health` (client); record header, report footer (image) |
 | `r2x --help`, `r2x solve --help` (`SOLVE_HELP`), subcommand help | `src/r2x/cli.py`, `build_parser` | client |
 | `setup`, `health`, overwrite prompt, solve failures | `src/r2x/cli.py` (`cmd_setup`, `describe_link`, `cmd_health`, `replace_ok`, `run_container`) | client |
 | Linked folder lines, unverified build | `src/r2x/response.py` (`describe`, `unverified_message`); `NOT_LINKED` in `cli.py` | client and image |
 | Solve progress (`[Newbeam] solved: ...`) | `src/r2x/display.py` | client |
-| Session banner, `help`, `help define`, session messages | `src/r2x/shell.py` | client |
 | Questions' layout (headings, choices, `> `), the `set:` line | `src/r2x/define.py` (`Prompter`, `set_line`) | client |
 | Question labels and units | read from Response's dialogs as asked; the fields are `src/r2x/dialogs.json` | image |
 | Answer errors | `src/r2x/ask.py` | client |
@@ -216,9 +215,9 @@ R2X_RESPONSE_DIR=$PWD/Response pytest   # everything, under Wine (about 10 min)
   `tests/test_worker_wine.py` compares the record with them byte for byte. Adding a case:
   `tests/reference/README.md`.
 - **Define cases** (`tests/reference/define/`): sections made by hand on Windows (`hand.r2t`)
-  and by an r2x session from the same answers; `check.ps1` compares them on Windows,
-  `tests/test_define_cases_wine.py` under Wine. `cases.json` holds the answers;
-  `tools/define_cases.py` writes each case's files from it.
+  and by r2x's worker from the same answers, compared under Wine by
+  `tests/test_define_cases_wine.py`. `cases.json` holds the answers by field key;
+  `tools/define_cases.py` writes each case's README from it.
 - **Checks on records alone** (Tier C, `docs/risk-register.md`): `python tools/tier_c.py
   RECORD SECTION ...` checks equilibrium, stage order and the squash load; `--same A B`
   compares two records of one solve. `tests/test_tier_c.py` runs it on the Windows references.
@@ -234,7 +233,7 @@ On the Framework, from the repo in WSL (Docker is in WSL Ubuntu, not Windows):
 3. In Windows: `py -m pip install --force-reinstall --no-cache-dir
    https://github.com/maczout/r2x/archive/refs/heads/BRANCH.zip` (without the two flags pip
    keeps the old client), then `r2x setup --response FOLDER` once, `r2x health` (client and
-   image versions), `check.ps1` in `tests/reference/define`, and a solve or two.
+   image versions), and a solve or two.
 4. Merge into `main` (fast-forward), tag and push from Jamie's machine: `git tag vVERSION &&
    git push origin main vVERSION` (a cloud session cannot push tags).
 5. `docker push ghcr.io/maczout/r2x:VERSION`, the image just checked. Once: `gh auth refresh -s

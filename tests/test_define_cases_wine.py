@@ -1,10 +1,10 @@
-"""r2x define's reference cases (tests/reference/define) under Wine: each case's session.txt,
-run in an r2x session through the command line (tests/fake_docker.py in wine mode), against
-the file made by hand in Response on Windows (hand.r2t), where there is one.
+"""r2x define's reference cases (tests/reference/define) under Wine: each case's steps, answered
+by field key from cases.json through the worker (tests/define_driver.py), against the file made
+by hand in Response on Windows (hand.r2t), where there is one.
 
-As check.ps1 does on Windows: the same bytes (a Quick Define case but for the date); or else
-the same section with its longitudinal layers in another order, which Response, opening
-either, saves the same, and which solves to the same record.
+They match when they are the same bytes (a Quick Define case but for the date); or else the
+same section with its longitudinal layers in another order, which Response, opening either,
+saves the same, and which solves to the same record.
 """
 import importlib.util
 import json
@@ -18,7 +18,6 @@ from r2x import record
 from r2x.worker.runner import run_job
 
 from define_driver import define
-from test_session_wine import session
 from test_worker_wine import PREFIX, REF, RESPONSE, pytestmark  # noqa: F401
 
 CASES = REF / "define"
@@ -29,13 +28,17 @@ ALL = json.loads((CASES / "cases.json").read_text(encoding="utf-8"))["cases"]
 @pytest.mark.parametrize("case", ALL, ids=[c["name"] for c in ALL])
 def test_case(case, tmp_path):
     folder = CASES / case["name"]
+    file = tmp_path / "r2x.r2t"
     if case["from"] == "newbeam":
-        shutil.copyfile(REF / "newbeam" / "input.r2t", tmp_path / "r2x.r2t")
-    script = (folder / "session.txt").read_text(encoding="utf-8").splitlines()
-    code, out, err = session(script, tmp_path)
-    assert code == 0, err + out
-    assert "failed" not in out, out
-    made = (tmp_path / "r2x.r2t").read_bytes()
+        shutil.copyfile(REF / "newbeam" / "input.r2t", file)
+    for step in case["steps"]:
+        answers = dict(step["answers"])
+        r = define(step["define"].split(), answers, input_file=file if file.exists() else None,
+                   out=file, date="2026/10/24")
+        assert r.status == 0, r.stderr
+        asked = {q["key"] for q in r.questions}
+        assert set(answers) <= asked, f"never asked: {sorted(set(answers) - asked)}"
+    made = file.read_bytes()
     hand = folder / "hand.r2t"
     if not hand.exists():
         pytest.skip(f"no hand.r2t yet: made {len(made)} bytes (see {case['name']}/README.md)")

@@ -1,4 +1,4 @@
-"""r2x define and the session without Wine: the catalogue, the questions, the docker command,
+"""r2x define without Wine: the catalogue, the questions, the docker command,
 and the command line against the fake docker (tests/fake_docker.py)."""
 import io
 import os
@@ -14,7 +14,6 @@ from r2x.ask import AnswerError, Question
 from r2x.catalogue import CatalogueError, parse_step
 from r2x.define import Prompter, file_name_from, report_for, set_line, worker_command
 from r2x.settings import Settings
-from r2x.shell import Shell, split_words
 
 HERE = Path(__file__).parent
 DIALOGS_TXT = HERE.parent / "docs" / "r2k-dialogs.txt"
@@ -218,14 +217,6 @@ def test_file_names_and_set_lines():
                                  "       Inner Ring: Number of Bars 6"]
 
 
-def test_split_words_keeps_backslashes():
-    assert split_words(r'open C:\work\pier cap.r2t') == ["open", r"C:\work\pier", "cap.r2t"]
-    assert split_words(r'open "C:\work\pier cap.r2t"') == ["open", r"C:\work\pier cap.r2t"]
-    assert split_words('define long add ""') == ["define", "long", "add", ""]
-    with pytest.raises(ValueError):
-        split_words('open "x')
-
-
 # -- the docker command -------------------------------------------------------------------------
 def test_worker_command_mounts_the_file_and_its_folder(tmp_path):
     f = tmp_path / "pier cap.r2t"
@@ -292,84 +283,6 @@ def test_define_usage_errors(tmp_path):
                       (["show", "x.r2t"], "invalid choice: 'show'")):
         code, _, err = r2x(*argv, cwd=tmp_path)
         assert code == 2 and msg in err, err
-
-
-def test_giving_up_at_a_question_saves_nothing(tmp_path):
-    (tmp_path / "x.r2t").write_bytes(b"old")
-    shell_input = "open x.r2t\ndefine general\n"     # the input ends at the question: Enter
-    code, out, err = r2x(cwd=tmp_path, stdin=shell_input)
-    assert code == 0 and "set: nothing" in out
-
-
-def test_session(tmp_path):
-    script = "\n".join([
-        "help", "define long add web", "define units", "2",
-        "define quick", "", "Pier cap",         # file name: the default, then Title
-        "define general", "North",               # a second step on the same file
-        "undo", "define quick", "copy", "Copy",  # a new file: undo leaves it, back to the first
-        "undo", "undo", "save", "show",
-        "bogus", "help define", "help define long", "quit", "never read"]) + "\n"
-    code, out, err = r2x(cwd=tmp_path, stdin=script)
-    assert code == 0, err
-    assert "r2x> help\nCommands" in out
-    assert "define NOUN" in out and "  save [FILE]" not in out and "  show [NOUN]" not in out
-    assert out.count("no section yet: define quick, or open FILE") == 1
-    assert "US Customary: for the section define quick makes" in out
-    assert "  File name [new-cross-section.r2t]: " in out
-    f = tmp_path / "new-cross-section.r2t"
-    assert f.read_bytes() == b"<section/>\r\ntitle Pier cap\r\n"   # undo put it back
-    assert "undone: new-cross-section.r2t is as it was before define general" in out
-    assert (tmp_path / "copy.r2t").read_bytes() == b"<section/>\r\ntitle Pier cap\r\n" \
-        b"title Copy\r\n"                     # the fake opens the session's file, adds the title
-    assert "define quick made copy.r2t, which stays as it is; back to new-cross-section.r2t" \
-        in out
-    assert "nothing to undo" in out
-    assert "no command 'save'" in out and "no command 'show'" in out   # dropped in 0.4.0
-    assert "no command 'bogus'" in out
-    assert "long add|modify|delete [NAME]" in out and "Dist. from Bottom" in out
-    assert "never read" not in out
-
-
-def test_session_without_a_file_asks_for_one(tmp_path):
-    code, out, err = r2x(cwd=tmp_path, stdin="solve\ndefine long\nopen nope.r2t\nundo\n")
-    assert code == 0
-    assert out.count("no section yet") == 2 and "no file" in out and "nothing to undo" in out
-
-
-def test_session_solve_options(tmp_path):
-    (tmp_path / "x.r2t").write_bytes(b"section")
-    code, out, err = r2x(cwd=tmp_path, stdin="open x.r2t\nsolve --stdout\nsolve --stage 3\n"
-                                              "solve --stage 3\n")
-    assert code == 0, err
-    assert "--stdout: not in a session" in out
-    # a session's solves replace the record and the report beside the file, without asking
-    assert err.count("[x] solved: 10 stages, peak 7 -> x.r2x.txt, x.r2x.html") == 2
-    assert "replace" not in out + err
-
-
-class InterruptedOnce(io.StringIO):
-    """Input whose first read is a Ctrl+C, as a console gives it to Python."""
-    def __init__(self, text: str):
-        super().__init__(text)
-        self.interrupted = False
-
-    def readline(self, *args):
-        if not self.interrupted:
-            self.interrupted = True
-            raise KeyboardInterrupt
-        return super().readline(*args)
-
-
-def test_ctrl_c_at_the_prompt_gives_a_new_prompt(tmp_path):
-    from r2x.shell import Shell
-    out = io.StringIO()
-    shell = Shell(None, None, Prompter(InterruptedOnce("quit\n"), out), cwd=tmp_path,
-                  browser=False)
-    assert shell.run() == 0
-    assert "(quit leaves the session)" in out.getvalue()
-    from r2x.notice import DISCLAIMER
-    assert " ".join(DISCLAIMER.split()[:4]) in out.getvalue()            # in the banner
-    assert out.getvalue().count("r2x> ") == 2 and "Traceback" not in out.getvalue()
 
 
 def test_ctrl_c_on_the_command_line_stops_without_a_traceback(monkeypatch, capsys):

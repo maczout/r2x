@@ -1,4 +1,4 @@
-"""Compare a define case's two files, or their records (check.ps1 and the Wine tests use it).
+"""Compare a define case's two files, or their records (the Wine tests use it).
 
     py compare.py sections hand.r2t r2x.r2t     same section: the same elements and values,
                                                 with the date and the longitudinal layers'

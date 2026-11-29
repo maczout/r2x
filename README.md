@@ -37,14 +37,12 @@ PS> r2x solve .\Newbeam.r2t --report
 - `NAME.r2x.html`, **the report** (`--report`): Response's screens, for checking by eye that it
   was given what you meant.
 
-`r2x` alone starts a session in which a section is defined in steps and then solved, with the
-report as a preview that updates itself:
+`r2x define` sets a section's parts question by question, through Response's own dialogs:
 
 ```
-PS> r2x
-r2x> define quick
-r2x> define long add web
-r2x> solve --increment 0,1,1
+PS> r2x define quick beam.r2t
+PS> r2x define long add web beam.r2t
+PS> r2x solve beam.r2t --increment 0,1,1
 ```
 
 ## Documents

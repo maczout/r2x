@@ -199,13 +199,11 @@ Wine; the engineer who uses them is responsible for that use.
 
 ## Defining a section
 
-`r2x` alone starts a session: a prompt at which a section is defined in steps and then solved.
+`r2x define NOUN [ACTION [NAME]] FILE` sets one part of the section in FILE, question by
+question, and Response saves the file.
 
 ```
-PS> r2x
-r2x session: define a section, then solve it. help lists the commands.
-r2x> define quick
-  File name [new-cross-section.r2t]: pier-cap.r2t
+PS> r2x define quick pier-cap.r2t
   General Information
     Title [New Cross Section]: Pier cap
     Analysis By []: JM
@@ -220,11 +218,9 @@ r2x> define quick
   set: General Information: Title Pier cap; Analysis By JM
        Material Properties: Concrete Cylinder Strength 40 MPa
        Shape T-Beam; btop 900 mm; h 1200 mm
-  saved pier-cap.r2t, report pier-cap.r2x.html updated (6.3 s)
-r2x> define long add web
-r2x> solve --increment 0,1,1
-r2x> undo
-r2x> quit
+r2x: saved pier-cap.r2t, report pier-cap.r2x.html (6.3 s)
+PS> r2x define long add web pier-cap.r2t
+PS> r2x solve pier-cap.r2t --increment 0,1,1
 ```
 
 What a `define` sets:
@@ -239,8 +235,6 @@ What a `define` sets:
 | `loads` | constant loads and increments |
 | `units`, `factors` | units; material factors |
 
-`help define NOUN` lists a noun's questions.
-
 - **The questions are Response's own fields**, in its order and words, each showing the value
   the section has now in brackets. **Enter keeps it**, and a field is touched only when your
   answer differs. Fields that belong together are asked under their heading (Top
@@ -252,24 +246,16 @@ What a `define` sets:
   does not know brings up its list of bars to choose from. r2x checks only that a number is a
   number.
 - **The file is the section; arguments are the analysis.** Each step opens the file in
-  Response, sets one part of the section, and Response saves the file. `solve` takes `r2x
-  solve`'s options and never changes the file. Loads, units and factors can go either way.
+  Response, sets one part of the section, and Response saves the file. `r2x solve` never
+  changes the file. Loads, units and factors can go either way.
 - **The report is the preview.** Every step rewrites `NAME.r2x.html` beside the file with
-  Response's input screen, and the page reloads itself; after a `solve` it has the outputs too,
-  until the next define takes them out. The session opens it in your browser the first time;
-  `report` opens it again. **Put the terminal and the browser side by side**: a page cannot bring
-  its own window forward, so when it changes while you are not looking, its title says so
-  (`● Solved` or `● Updated`, in the tab and the taskbar) until you look at it.
-- **Repeated steps and solves overwrite** the file, its report and its record, as saving does
-  in Response. To keep a version, copy the file. `undo` goes back one step (except a step that
-  made a new file).
-- **Stopping mid-step:** Ctrl+C stops the step and nothing is saved; at the `r2x>` prompt it
-  just gives a new prompt (`quit` leaves). A wrong answer can also be fixed with `<`, by
-  finishing the step and running the define again, or with `undo`.
-- **On the command line**, each define names its file last: `r2x define quick pier-cap.r2t`
-  makes it (asking first if it exists), `r2x define long add web pier-cap.r2t` opens it, asks
-  and saves it back. Answers can be piped, one per line; that is for tests, not automation
-  (a script that writes the input file is the way to automate).
+  Response's input screen, and the page reloads itself in the browser.
+- **Repeated steps overwrite** the file and its report, as saving does in Response. To keep a
+  version, copy the file. `define quick` asks before it replaces a file.
+- **Stopping mid-step:** Ctrl+C stops the step and nothing is saved. A wrong answer can also
+  be fixed with `<`, or by finishing the step and running the define again.
+- **Answers can be piped**, one per line; that is for tests, not automation (a script that
+  writes the input file is the way to automate).
 
 Each step is one container run, about 3 to 7 s.
 
