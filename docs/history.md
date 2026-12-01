@@ -3,7 +3,8 @@
 Why r2x is as it is, and what was found in Response-2000 along the way, kept as it was written
 at each version. Using r2x is in `docs/guide.md`; how it works now is in `docs/internals.md`.
 Where these notes and those documents differ, the notes are history and the documents are
-current. The Wine spike that came before 0.1.0 is in `docs/wine-spike.md`.
+current. The Wine spike that came before 0.1.0 was written up in `docs/wine-spike.md`, dropped in
+0.9.1 with its code (`spike/`); both are in the repository's history, at `park`.
 
 Versions: 0.1.0 (2026-10-25) the command line; 0.2.0 (2026-10-26) all detail views; 0.3.0
 (2026-10-27) shear and More Detail; 0.4.0 (2026-11-07) defining a section and the session;

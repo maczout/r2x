@@ -36,5 +36,5 @@ The routine in `../README.md`, *Adding a case*.
 |---|---|
 | Date | October 25 2026 |
 | Windows version | Windows 11 Pro |
-| Response | `r2k.exe` SHA-256 `bbf4bc59…4e74` (see `../../docs/wine-spike.md`) |
+| Response | `r2k.exe` SHA-256 `bbf4bc59…4e74` (see `../../src/r2x/response.py`) |
 | By | Jamie McIntyre |
