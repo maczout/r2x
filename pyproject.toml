@@ -17,7 +17,7 @@ dependencies = []
 # What the image installs for the worker: fontTools, for the report's Symbol font. The CLI stays
 # light.
 worker = ["fonttools>=4.40"]
-dev = ["pytest", "pefile"]
+dev = ["pytest"]
 
 [project.scripts]
 r2x = "r2x.cli:main"

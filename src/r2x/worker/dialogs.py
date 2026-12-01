@@ -1,7 +1,7 @@
 """Response-2000's Preferences and Define Loading dialogs: apply r2x's settings and read back the
 settings in effect, with a picture of each dialog for the report when asked.
 
-Control IDs are from r2k.exe's RT_DIALOG resources (`python tools/dialogs.py r2k.exe`): dialog
+Control IDs are from r2k.exe's RT_DIALOG resources (docs/r2k-dialogs.txt): dialog
 320 is the Preferences page, dialog 5 is Define Loading. Units are set before loads, because
 switching units converts the loads already entered (docs/history.md, The command line).
 """

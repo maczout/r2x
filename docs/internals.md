@@ -119,9 +119,9 @@ ready: yes
 - `dialogs.py` applies `--units`, `--factors`, `--initial` and `--increment` through
   Preferences (menu command 321) and Define Loading (152), units before loads, and reads the
   settings in effect back for the header. Control IDs come from `r2k.exe`'s RT_DIALOG
-  resources: `python tools/dialogs.py Response/r2k.exe` (needs `pefile`) lists them; the output
-  is in `docs/r2k-dialogs.txt`. With no input, Quick Define is opened and finished with every
-  default, which is what File > New gives.
+  resources, listed in `docs/r2k-dialogs.txt` (made by `tools/dialogs.py`, dropped in 0.9.1).
+  With no input, Quick Define is opened and finished with every default, which is what
+  File > New gives.
 - **Solve** is a posted `WM_COMMAND` 5092. Wine gives no "solve finished" signal, so the solve
   counts as finished once the bottom control curve has not changed for 1 s **and** Response's
   process has used under 10 % of a processor over 0.2 s (`session.Cpu`, from `/proc/PID/stat`).
@@ -203,7 +203,7 @@ read back with `ReadProcessMemory`), and `sclick`. `settext`, `sclick` and the s
 send with a 0.8 s timeout and reply `ok busy` while Response shows a dialog of its own.
 
 Every dialog's fields, control IDs and menu commands are in `docs/dialogs.md`
-(`python tools/define_survey.py` prints its table).
+(its table was printed by `tools/define_survey.py`, dropped in 0.9.1).
 
 ## The report
 

@@ -4,8 +4,8 @@ Reference for builders: every field the define worker (`python -m r2x.worker def
 with its control in `r2k.exe` and where Response saves it. How a step works is in `docs/internals.md`; what was found in Response is in
 `docs/history.md`, *Defining a section*.
 
-The survey by `python tools/define_survey.py` (Newbeam: Quick Define's defaults, then
-`tests/reference/newbeam/input.r2t` for the others). **Control**: the control ID (RT_DIALOG of
+The survey by `tools/define_survey.py`, a tool dropped in 0.9.1 (Newbeam: Quick Define's
+defaults, then `tests/reference/newbeam/input.r2t` for the others). **Control**: the control ID (RT_DIALOG of
 r2k.exe, `docs/r2k-dialogs.txt`); **Frame**: the group box the field sits in, read from the
 dialog as the question is asked (`docs/internals.md`, *Frames*); **Question**: the label the
 dialog shows, else the catalogue's words; **Precision**: decimals the dialog shows; **Saved
