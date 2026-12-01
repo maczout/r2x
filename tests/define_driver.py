@@ -43,7 +43,7 @@ class Result:
 
 
 def define(words: list[str], answers: dict | None = None, input_file: Path | None = None,
-           out: Path | None = None, report: Path | None = None, date: str | None = None,
+           out: Path | None = None, date: str | None = None,
            extra: list[str] = ()) -> Result:
     answers = {k: (list(v) if isinstance(v, list) else [v]) for k, v in (answers or {}).items()}
     cmd = [sys.executable, "-m", "r2x.worker", "define", *words,
@@ -52,8 +52,6 @@ def define(words: list[str], answers: dict | None = None, input_file: Path | Non
         cmd += ["--input", str(input_file)]
     if out is not None:
         cmd += ["--out", str(out)]
-    if report is not None:
-        cmd += ["--report", str(report)]
     if date is not None:
         cmd += ["--date", date]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -91,7 +89,7 @@ if __name__ == "__main__":   # python tests/define_driver.py WORDS... -- key=val
     r = define(words, {k: v for k, v in opts.items() if not k.startswith("@")},
                Path(opts["@in"]) if "@in" in opts else None,
                Path(opts["@out"]) if "@out" in opts else None,
-               Path(opts["@report"]) if "@report" in opts else None, opts.get("@date"))
+               opts.get("@date"))
     for q in r.questions:
         print("Q", q["key"], repr(q["frame"]), repr(q["text"]), q["unit"], repr(q["value"]),
               q["choices"][:6])

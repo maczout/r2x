@@ -50,8 +50,8 @@ def copy(src: Path, tmp_path: Path, name="section.r2t") -> Path:
 
 # -- D1: Quick Define ---------------------------------------------------------------------------
 def test_quick_every_default_is_newbeam(tmp_path):
-    out, report = tmp_path / "new.r2t", tmp_path / "new.r2x.html"
-    r = define(["quick"], out=out, report=report, date=NEWBEAM_DATE)
+    out = tmp_path / "new.r2t"
+    r = define(["quick"], out=out, date=NEWBEAM_DATE)
     assert r.status == 0, r.stderr
     assert out.read_bytes() == NEWBEAM.read_bytes()     # File > New's Newbeam, date and all
     keys = [q["key"] for q in r.questions]
@@ -71,9 +71,7 @@ def test_quick_every_default_is_newbeam(tmp_path):
     assert q["stirrup-bar"]["frame"] == "Transverse Steel"
     assert q["strands"]["frame"] == "Bottom Tendons" and q["shape"]["frame"] == ""
     assert r.set == [] and r.done["saved"] and r.done["title"] == "New Cross Section"
-    page = report.read_text(encoding="utf-8")
-    assert page.count("data:image/png;base64,") == 1             # the input screen only
-    assert "Outputs" not in page and "R2X_STAMP" in page
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["new.r2t"]     # the file, no more
 
 
 def test_back_a_question_within_a_page(tmp_path):

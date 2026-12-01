@@ -13,18 +13,14 @@ One self-contained file with a left-column index and two parts:
 No data: the raw record (.r2x.txt) is the result. The screenshots are drawn under Wine and live
 only here.
 
-The define worker writes the same report with the inputs only (build_define): Response's input
-screen after the step, which is the section as the file now holds it. A define after a solve so
-takes the outputs out.
-
-The page reloads itself when the file changes, so one browser tab can follow a session. A page
+The page reloads itself when the file changes, so one browser tab can follow repeated solves. A page
 opened from disk (file://) cannot read files, but it can frame one and be posted to by it: every
 second and a half it loads itself, hidden, in a frame, and that copy posts its stamp (a hash of
 the page) back and stops loading. A different stamp means the file has changed: reload, which
 keeps the place on the page. No server, no files besides the page. Standard library only.
 
 A page cannot bring its own window forward, so a reload that comes while the page is out of
-sight flags its title instead ("● Solved · ...", or "● Updated" after a define), which shows
+sight flags its title instead ("● Solved · ..."), which shows
 in the tab and the taskbar, until the page is looked at. The flag survives the reload in
 window.name, which belongs to the tab.
 """
@@ -81,16 +77,6 @@ def build(rec: Record, pictures: dict[str, bytes]) -> str:
            f"drove Response as intended; the data is in the raw record (<code>.r2x.txt</code>).")
     return _page(name, sub, [("inputs", "Inputs", inputs),
                              ("outputs", f"Outputs at stage {peak}", outputs)], made, "Solved")
-
-
-def build_define(name: str, step: str, pictures: dict[str, bytes], made: str = "") -> str:
-    """The report after a define step: the inputs only, which is Response's input screen
-    ("input/screen", its window after Save As): the section as the file now holds it."""
-    inputs = [("in-screen", "Input screen", f"Response-2000's window after {step}, as saved",
-               pictures.get("input/screen"))]
-    sub = (f"After <code>{html.escape(step)}</code>. Inputs only: <code>solve</code> adds the "
-           f"outputs.")
-    return _page(name, sub, [("inputs", "Inputs", inputs)], made, "Updated")
 
 
 def _page(name: str, sub: str, groups, made: str = "", flag: str = "Updated") -> str:

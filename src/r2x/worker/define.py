@@ -1,5 +1,5 @@
 """One define step: open the section in Response, go through one of its dialogs question by
-question, press OK, Save As, and take the input screen for the section's report.
+question, press OK, and Save As.
 
     python -m r2x.worker define NOUN [ACTION [NAME]] (--input FILE | --new) --out FILE [options]
 
@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, IO
 
-from r2x import ask, report as html_report
+from r2x import ask
 from r2x.ask import NO, YES, Question
 from r2x.catalogue import Dialog, Field, Page, Step
 from r2x.progress import Event, note
@@ -158,15 +158,12 @@ class Driver:
     """Drives one of Response's dialogs for a define step, passing Response's own questions and
     messages on to the person."""
 
-    def __init__(self, session: Session, asker: Asker, rebar_dat: Path | None,
-                 pictures: Path | None):
+    def __init__(self, session: Session, asker: Asker, rebar_dat: Path | None):
         self.s, self.h, self.asker = session, session.h, asker
         self.bars = bar_names(rebar_dat) if rebar_dat and rebar_dat.is_file() else []
-        self.pictures = pictures
         self.changed: list[tuple[Field, str, str]] = []   # field, label, answer
         self.pending_bars: list[tuple[str, str, str, str]] = []   # key, label, answer, frame
         self.picked: dict[str, str] = {}                  # key: the bar picked from Response's list
-        self.shots: dict[str, bytes] = {}
         self._own: set[str] = set()                       # the dialogs being driven
 
     # controls -----------------------------------------------------------------------------
@@ -472,10 +469,6 @@ class Driver:
                 return hwnd
         raise R2xError(f"the {title!r} page is not in the dialog")
 
-    def snap(self, key: str, hwnd: str | None = None):
-        if self.pictures is not None:
-            self.shots[key] = self.s.snapshot(self.pictures, settled=True, window=hwnd)
-
     def readback(self, container: str,
                  fields: tuple[Field, ...]) -> list[tuple[str, str, str, str]]:
         """(key, label, value with its unit, frame) of each field the dialog shows."""
@@ -685,12 +678,12 @@ def save_as(session: Session, folder: Path, name: str) -> bytes:
 
 # -- the job ------------------------------------------------------------------------------------
 def run_define(step: Step, input_file: Path | None, out: Path, response_dir: Path, prefix: Path,
-               report: Path | None = None, date: str | None = None,
+               date: str | None = None,
                settings: Settings = Settings(), display: str | None = None,
                asker: Asker | None = None,
                on_event: Callable[[Event], None] = lambda e: None) -> dict:
-    """One define step on input_file (or a new section), saved by Response to out, with the
-    section's report rewritten beside it when report is given. Returns what was done."""
+    """One define step on input_file (or a new section), saved by Response to out. Returns
+    what was done."""
     from r2x.worker.runner import start_response, write_files
 
     asker = asker or Asker()
@@ -701,12 +694,9 @@ def run_define(step: Step, input_file: Path | None, out: Path, response_dir: Pat
                        "file")
     with start_response(input_file, response_dir, prefix, display, on_event=on_event) as running:
         session, job = running.session, running.job
-        pictures = job / "pictures" if report is not None else None
-        if pictures:
-            pictures.mkdir()
         if settings.units or settings.factors:
             settings_dialogs.apply(session, settings)   # units and factors, before Quick Define
-        d = Driver(session, asker, job / "Response" / "rebar.dat", pictures)
+        d = Driver(session, asker, job / "Response" / "rebar.dat")
         if dialog.kind == "wizard":
             outcome = quick(d, dialog, date)
         elif dialog.kind == "list":
@@ -719,24 +709,16 @@ def run_define(step: Step, input_file: Path | None, out: Path, response_dir: Pat
             return {"saved": False}
         data = save_as(session, job / "saved", out.name)
         title = session.main_window()[1].split("  -  ")[-1].strip()
-        if pictures is not None:
-            d.snap("input/screen")
     asker.set(outcome.readback)
-    files = []
-    if report is not None:
-        page = html_report.build_define(out.name, step_title(step), d.shots)
-        files.append((report, page.encode("utf-8")))
-    files.append((out, data))
-    write_files(files)
+    write_files([(out, data)])
     asker.done(saved=True, file=out.name, title=title, seconds=round(time.monotonic() - t0, 1))
     return {"saved": True}
 
 
 def run_file(input_file: Path, out: Path | None, response_dir: Path, prefix: Path,
-             report: Path | None, caption: str, display: str | None = None,
-             asker: Asker | None = None, on_event: Callable[[Event], None] = lambda e: None):
-    """No dialog: Response opens the file; with out, saves it there (File > Save As); and the
-    report is rewritten with its input screen."""
+             display: str | None = None, asker: Asker | None = None,
+             on_event: Callable[[Event], None] = lambda e: None):
+    """No dialog: Response opens the file and, with out, saves it there (File > Save As)."""
     from r2x.worker.runner import start_response, write_files
 
     asker = asker or Asker()
@@ -745,25 +727,11 @@ def run_file(input_file: Path, out: Path | None, response_dir: Path, prefix: Pat
         session, job = running.session, running.job
         data = save_as(session, job / "saved", out.name) if out is not None else None
         title = session.main_window()[1].split("  -  ")[-1].strip()
-        shots = {}
-        if report is not None:
-            pictures = job / "pictures"
-            pictures.mkdir()
-            shots["input/screen"] = session.snapshot(pictures, settled=True)
-    files = []
     name = (out or input_file).name
-    if report is not None:
-        page = html_report.build_define(name, caption, shots)
-        files.append((report, page.encode("utf-8")))
     if out is not None:
-        files.append((out, data))
-    write_files(files)
+        write_files([(out, data)])
     asker.done(saved=out is not None, file=name, title=title,
                seconds=round(time.monotonic() - t0, 1))
-
-
-def step_title(step: Step) -> str:
-    return "define " + " ".join(step.words())
 
 
 # -- command line -------------------------------------------------------------------------------
@@ -781,13 +749,13 @@ def main(argv: list[str]) -> int:
     p.add_argument("words", nargs="*", metavar="WORD", help="NOUN [ACTION [NAME]]")
     p.add_argument("--input", type=Path, help="the section's file (left out: a new section)")
     p.add_argument("--out", type=Path, help="where Response saves the section")
-    p.add_argument("--report", type=Path, help="the section's report, rewritten")
     p.add_argument("--date", help="Edit General's date for a new section (YYYY/MM/DD)")
     p.add_argument("--units", choices=UNITS, help="set before Quick Define")
     p.add_argument("--factors", choices=FACTORS, help="set before Quick Define")
-    p.add_argument("--screen", metavar="CAPTION",
-                   help="no dialog: rewrite the report with the input screen (and with --out, "
-                        "Save As there first); CAPTION says what was done")
+    p.add_argument("--screen", metavar="WORD",
+                   help="no dialog: Response opens --input and, with --out, saves it there "
+                        "(Save As). WORD is not used: until 0.9.1 it was the caption of the "
+                        "step's report")
     p.add_argument("--response-dir", type=Path, default=os.environ.get("R2X_RESPONSE_DIR"))
     p.add_argument("--prefix", type=Path,
                    default=os.environ.get("R2X_WINEPREFIX", Path.home() / ".cache/r2x/prefix"))
@@ -799,8 +767,8 @@ def main(argv: list[str]) -> int:
     if a.screen is not None:
         if a.input is None:
             p.error("--screen needs --input")
-        job = lambda: run_file(a.input, a.out, a.response_dir, a.prefix, a.report, a.screen,
-                               a.display, on_event=report)
+        job = lambda: run_file(a.input, a.out, a.response_dir, a.prefix, a.display,
+                               on_event=report)
     else:
         try:
             step = parse_step(a.words)
@@ -809,9 +777,8 @@ def main(argv: list[str]) -> int:
             return USAGE
         if a.out is None:
             p.error("--out is required")
-        job = lambda: run_define(step, a.input, a.out, a.response_dir, a.prefix, a.report,
-                                 a.date, Settings(a.units, a.factors), a.display,
-                                 on_event=report)
+        job = lambda: run_define(step, a.input, a.out, a.response_dir, a.prefix, a.date,
+                                 Settings(a.units, a.factors), a.display, on_event=report)
     # An interrupt stops the step as it stops a solve (r2x.worker.__main__): nothing is saved.
     with quiet_stop() as stop:
         try:

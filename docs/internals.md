@@ -163,7 +163,7 @@ worker run per step, so a section is always the file Response wrote:
 
 ```bash
 python -m r2x.worker define NOUN [ACTION [NAME]] --out FILE [--input FILE] [--date YYYY/MM/DD]
-    [--units U] [--factors F] [--report HTML] [--response-dir DIR] [--prefix DIR]
+    [--units U] [--factors F] [--response-dir DIR] [--prefix DIR]
 ```
 
 1. Response opens the section's file (for `define quick` with no file, it starts empty).
@@ -179,8 +179,11 @@ python -m r2x.worker define NOUN [ACTION [NAME]] --out FILE [--input FILE] [--da
    `--date`.
 5. File > Save As through Wine's common dialog (24334) to the job's folder; the bytes are then
    written over the section's file, under a temporary name first.
-6. The dialog is read back (`set`), and with `--report` a page with Response's input screen
-   is written.
+6. The dialog is read back (`set`).
+
+`--screen` in place of the nouns is the step with no dialog: Response opens `--input` and, with
+`--out`, saves it there. Until 0.9.1 the step could also write a report page of Response's
+input screen (`--report`), which the session showed.
 
 The worker and whatever answers it talk one JSON object per line (`src/r2x/ask.py`): `ask` (a
 question, with its field key and its frame's text) and `say`, `set`, `done` on the worker's
@@ -214,7 +217,7 @@ top-level window draws into its own surface, so the screen DC shows only the des
 before any paging. The page is self-contained, and reloads itself: every 1.5 s it loads itself,
 hidden, in a frame, and that copy posts its stamp (a hash of the page) back and stops; a
 different stamp means the file changed. A reload while the page is out of sight flags its title
-(`● Solved`, `● Updated`) until it is looked at, through `window.name`, which survives the
+(`● Solved`) until it is looked at, through `window.name`, which survives the
 reload.
 
 `prefix.py` sets Wine's X11 driver to unmanaged windows (Xvfb has no window manager, and Wine
@@ -271,8 +274,8 @@ python -m r2x.worker tests/reference/newbeam/input.r2t /tmp/all.r2x.txt --stage 
 python -m r2x.worker --new /tmp/new.r2x.txt --response-dir Response       # File > New
 python -m r2x.worker tests/reference/newbeam/input.r2t /tmp/Newbeam.r2x.txt --report /tmp/Newbeam.html \
     --response-dir Response
-python -m r2x.worker define quick --out /tmp/new.r2t --report /tmp/new.r2x.html \
-    --response-dir Response               # one define step: questions on stdout (JSON lines)
+python -m r2x.worker define quick --out /tmp/new.r2t --response-dir Response
+                                          # one define step: questions on stdout (JSON lines)
 python tests/define_driver.py long add web -- @in=$PWD/x.r2t @out=$PWD/x.r2t number=2 bar=15M
 ```
 
