@@ -3,17 +3,17 @@
 **The work in hand: r2x 0.9.1, the kernel r2 pins.** The owner's brief is
 [`docs/briefs/0.9.1.md`](briefs/0.9.1.md). Branch `0.9.1`, from `park` (`4a26728`).
 
-Updated 2026-11-29.
+Updated 2026-11-30.
 
 ## Where it stands
 
-- **Stopped to ask the owner** about six of the 182 recaptured records (*The convergence
-  test*, below).
+- **The convergence test is met**, with the owner's decision of 2026-11-30 on the six records
+  that differed (*The convergence test*, below).
 - **Built and committed:** the three removals, the two routes, `r2x health --quick`, the quiet
   interrupt, version 0.9.1, the documents.
-- **Tests:** the full run passes under Wine: 305 passed, 7 skipped (2026-11-29, this machine,
-  `R2X_WINEPREFIX` of its own). The skips are three define cases with no `hand.r2t` yet and
-  four Tier A cases not captured on Windows yet, as at `park`.
+- **Tests:** the full run passes under Wine: 300 passed, 7 skipped (2026-11-30, this machine,
+  `R2X_WINEPREFIX` of its own), after the last removals. The skips are three define cases with
+  no `hand.r2t` yet and four Tier A cases not captured on Windows yet, as at `park`.
 - **Not done here, by the brief:** building and publishing the image, the tag.
 - **Not checked here: the real image.** This machine has no Docker. The Docker route is tested
   with a stand-in for `docker` that runs the real worker under Wine (`tests/fake_docker.py`),
@@ -55,13 +55,14 @@ archive's bytes, six tries at most). None of them is repeated by the old worker 
   `park` gives today exactly what 0.9.1 gives: the difference is between then and now, not
   between the workers. Not looked into further.
 - The worker's capturing code is as it was: since `park`, `export.py`, `session.py`,
-  `dialogs.py`, `identify.py`, `prefix.py` and `helper.c` are untouched, and `runner.py`,
-  `__main__.py` and `define.py` changed only in how a run is stopped and cleaned up.
+  `identify.py`, `prefix.py` and `helper.c` are untouched, and `runner.py` and `__main__.py`
+  changed only in how a run is stopped and cleaned up.
 - The repeats, case by case: `/home/maczo/archive-k2/repeats-of-differing-cases.txt`.
 
-**The brief says to stop and ask when any record differs.** So: are these six accepted as
-Response's own variation, or is something more wanted (more repeats of `cm4-m3v` and
-`newbeam-mv-md2`, or a look at the one character in `newbeam-cmod1-n500-m`)?
+**The owner's decision, 2026-11-30:** the six are accepted as Response's own variation. It is
+recorded as such in `docs/risk-register.md` (S4, *Repeat*), `docs/guide.md` (*What has been
+verified*) and `docs/history.md`. So the archive's captures are each one run of Response:
+a recapture of these six, by any version of r2x, need not give the archive's bytes.
 
 **3. r2's calls by both routes.** Tests cover each (`docs/internals.md`, *Tests*) and the full
 run passes. By Wine: for real. By Docker: with the stand-in only (above).
@@ -102,15 +103,19 @@ looked at here:
 3. Ctrl+C during a solve through the real image: `r2x: stopped`, and `docker ps` empty
    afterwards.
 
-## Open questions for the owner
+## Decided by the owner, 2026-11-30
 
-1. **Kept, though r2 does not use them, because nothing in the brief names them:** `spike/`
-   and `docs/wine-spike.md` (the Wine spike before 0.1.0), `tools/tier_c.py` with
-   `tests/test_tier_c.py` and `docs/risk-register.md` (the first verification pass),
-   `tools/dialogs.py` and `tools/define_survey.py` (they made `docs/r2k-dialogs.txt` and
-   `docs/dialogs.md`, which r2's interface page points to), `tests/reference/capture.ps1`.
-   Say which of them should go.
-2. **In the worker's define step**, `--screen` (open and save with no dialog) and `--report`
-   were the session's. They are kept because r2x's own Wine tests use `--screen` to have
-   Response re-save a file, and the brief keeps the step. They can go if the step should be
-   cut to what r2's `make_define_cases.py` passes.
+- **Dropped**, each in a commit of its own: `spike/` and `docs/wine-spike.md`; `tools/tier_c.py`
+  and `tests/test_tier_c.py`; `tools/dialogs.py` and `tools/define_survey.py`;
+  `tests/reference/capture.ps1`; `--report` on the worker's define step (with the report's
+  define page).
+- **Kept:** `docs/dialogs.md`, `docs/r2k-dialogs.txt`, `docs/risk-register.md`, and `--screen`
+  on the worker's define step (Response opens a file and saves it, with no dialog).
+- These came after the convergence runs. None of them touches a solve: of the worker, only the
+  define step's code changed (`worker/define.py`), with two descriptions (`views.py`,
+  `worker/dialogs.py`). The full test run was repeated afterwards (above).
+
+## Open
+
+Nothing is waiting on the owner but the release itself: the image, the tag, and the three
+checks on the release machine (above).

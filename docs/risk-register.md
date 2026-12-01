@@ -105,6 +105,12 @@ Status on 2026-11-07:
     −253.6 MPa. (A first reading on 2026-11-07, that the concrete carried 0.90 f'c with the
     bars at fy, assumed the uniform strain and was wrong.) The tool now prints the stresses at
     the peak beside the ratio.
+  - *Repeat, 2026-11-29* (S4; r2x 0.9.1's convergence test, `docs/history.md`): Response does
+    not repeat every solve. Of r2c's 182 development captures recaptured with every stage, 176
+    came back the same bytes and six did not, five of them with shear in the increment:
+    another number of stages (`igirder-mv`: 15 or 25), or other steps near the peak. The
+    worker as it was when they were first captured does not repeat them either. Accepted by
+    the owner on 2026-11-30 as Response's own variation: a record is one run of Response.
   - *Repeat* (S4): Newbeam solved twice gives the same sections, at the peak in the container
     against the host, and at every stage on the host.
 - **Not now:** Tier B; kg/cm units and two settings combined (S1 is visible); a cracking-moment

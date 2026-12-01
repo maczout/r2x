@@ -636,9 +636,13 @@ its raw output stays exactly what it was. 0.5.0, parked and never released, is r
 - **`r2x define`, the command, and its prompting** (questions at a terminal, frame headings,
   numbered choices, `<`). The question before `solve` replaces results went with the prompter:
   existing results now need `--overwrite`, as they always did with no terminal.
+- **By the owner's decision of 2026-11-30**, also: the Wine spike and its write-up, Tier C's
+  tool and test, `tools/dialogs.py` and `tools/define_survey.py`, `capture.ps1`, and the
+  define step's report page (`--report`). All are in the repository's history, at `park`.
 - **Kept:** `solve`, `setup`, `health`; the worker; the worker's define step with its
   JSON-lines questions (`python -m r2x.worker define`), which r2's tools make Response's own
-  reference files with; the screenshot report.
+  reference files with, and its `--screen` (open and save, no dialog); the screenshot report of
+  a solve; `docs/dialogs.md`, `docs/r2k-dialogs.txt` and the risk register.
 
 **Built:**
 
@@ -669,3 +673,5 @@ its raw output stays exactly what it was. 0.5.0, parked and never released, is r
   development captures: 176 the same bytes, and six that the worker at `park` does not repeat
   either, five of them with shear in the increment (`docs/status.md`, as it stood on
   2026-11-29). `igirder-mv` comes out with 15 stages or with 25, from one run to the next.
+  The owner accepted the six as Response's own variation on 2026-11-30: a record is one run
+  of Response (`docs/risk-register.md`, S4).

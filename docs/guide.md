@@ -283,6 +283,12 @@ The worker's define step: under Wine, keeping every value of Quick Define gives 
 byte for byte, and each dialog's answers land where Response saves them; five sections made by
 hand on Windows and by r2x from the same answers match.
 
+**Response does not repeat every solve.** Solved again, a few sections with shear in the
+increment come back with another number of load stages, or with other steps near the peak: of
+182 development cases solved a second time some days later, six differed, five of them with
+shear. That is Response's own doing, not Wine's or r2x's reading of it (the same worker gives both), so a
+record is one run of Response, and two records of one input need not be the same bytes.
+
 Everything else relies on r2x's own checks: each stage is identified from its strain profile
 against the control curves before it is copied, and a chart that appears in several views must
 export the same bytes in each. `docs/risk-register.md` lists what could still make a result
