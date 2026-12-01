@@ -308,7 +308,7 @@ its own (`R2X_WINEPREFIX=~/.cache/r2x/prefix-tests`).
   (`test_an_interrupt_ends_quietly`; `test_an_interrupt_leaves_no_wine_or_xvfb_behind`), and
   the worker's define step (`tests/test_define_wine.py`, `tests/test_define_cases_wine.py`).
 - **Reference cases** (`tests/reference/`): exports copied by hand in Response on Windows,
-  sharing no code with r2x; `capture.ps1` only saves the clipboard to the right file name.
+  sharing no code with r2x.
   `tests/test_worker_wine.py` compares the record with them byte for byte. Adding a case:
   `tests/reference/README.md`.
 - **Define cases** (`tests/reference/define/`): sections made by hand on Windows (`hand.r2t`)

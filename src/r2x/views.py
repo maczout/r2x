@@ -2,8 +2,8 @@
 
 Response-2000 shows a solved section as a grid of nine charts, in one of several views chosen
 from a list beside the control charts. views.json records, for each view r2x captures, which
-grid cells hold a chart with a data export, its title and its record key. The same file tells
-tests/reference/capture.ps1 what to ask for. Standard library only.
+grid cells hold a chart with a data export, its title and its record key. Standard library
+only.
 
 The --views option:
 

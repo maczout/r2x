@@ -28,10 +28,10 @@ Cases with settings keep `input.r2t` as given and say in their README how the se
 applied. `saved.r2t`, where present, is Response's own Save As after applying them.
 
 Reference exports are copied **by hand** in the Response GUI, so they share no code with r2x.
-`capture.ps1` only saves the clipboard to the right file name after each manual
-**Copy Chart Data**; it does not touch Response. It takes the views and their charts from r2x's
-catalogue (`src/r2x/views.json`), checks each detail chart's title, and keeps files that are
-already there, so it can be rerun to fill gaps.
+Until 0.9.1 a script here, `capture.ps1`, saved the clipboard to the right file name after each
+manual **Copy Chart Data** and checked each chart's title; it did not touch Response. The case
+READMEs that name it say how their files were made. It was dropped in 0.9.1 and is in the
+repository's history, at `park`.
 
 ## Adding a case
 
@@ -41,13 +41,13 @@ already there, so it can be rerun to fill gaps.
 2. In Response on Windows: open that input, apply the case's settings through the dialogs,
    **Save As** `saved.r2t` somewhere outside the case folder, and run **Solve → Sectional
    Response** without changing the load stage. Screenshot the window, status bar included.
-3. From **inside** the case folder (the script writes to the current folder):
-   `powershell -ExecutionPolicy Bypass -File ..\capture.ps1`. It asks for both control charts
-   (top, then bottom) and names each file from its title, then for each detail view in turn: when it says, switch Response's view list (under "Nine
-   Graphs", above the control charts) to that view, then copy each chart it names. It asks again
-   if the clipboard is not new chart data, or not the chart it named. `-Views no-shear` (or a
-   list, `-Views no-shear,cracking`) limits it to those views. PgUp and PgDn page the stage even
-   right after using the view list.
+3. Copy each chart's data by hand (right-click, **Copy Chart Data**) and save the clipboard's
+   text as it is, byte for byte, with no conversion of line ends or encoding: both control
+   charts into `control\`, then each detail view's charts into `stages\peak\`, one file per
+   record key (`docs/raw-format.md` lists the keys by view and by title; the views are in
+   Response's view list, under "Nine Graphs", above the control charts). Check each file's
+   `Title :` line against the chart meant. PgUp and PgDn page the stage even right after using
+   the view list.
 4. Detail views land in `stages\peak`. That folder is renamed to the stage number (e.g.
    `stages\056`) once the Longitudinal Strain export has been matched to the control curves:
    by curvature against Moment–φ (mind the units), and by εx, the strain at mid-depth, against
