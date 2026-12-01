@@ -315,9 +315,6 @@ its own (`R2X_WINEPREFIX=~/.cache/r2x/prefix-tests`).
   and by r2x's worker from the same answers, compared under Wine by
   `tests/test_define_cases_wine.py`. `cases.json` holds the answers by field key;
   `tools/define_cases.py` writes each case's README from it.
-- **Checks on records alone** (Tier C, `docs/risk-register.md`): `python tools/tier_c.py
-  RECORD SECTION ...` checks equilibrium, stage order and the squash load; `--same A B`
-  compares two records of one solve. `tests/test_tier_c.py` runs it on the Windows references.
 - Rerun the Wine tests on any change to Wine, the image or r2x.
 
 ## Releasing

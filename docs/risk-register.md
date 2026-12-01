@@ -86,7 +86,8 @@ Status on 2026-11-07:
 - **Define:** the eight cases not yet made cut to three short ones (`general`, `section`,
   `tendons-add`), aimed at how r2x works Response's dialogs where Response reacts as values go
   in (D1, D2). `tests/reference/define/README.md` says why the other five went.
-- **Tier C prototype**, `tools/tier_c.py` (plain reinforced sections, SI):
+- **Tier C prototype**, `tools/tier_c.py` (plain reinforced sections, SI). The tool and its
+  test were dropped in 0.9.1; they are in the repository's history, at `park`. What it found:
   - *Equilibrium* (S11): the exported concrete and bar stresses against the stage's N and M.
     Under Wine, Newbeam at every stage under a moment, an axial load alone, a constant N, M
     and V together, and at the peak with N and V, N, M and V, and Marshall.rsp: 187 stages,
